@@ -35,9 +35,9 @@
   button{font:inherit;color:inherit;cursor:pointer}
   /* header */
   .dtbar{display:none}
-  html.desktop{padding-top:36px}
-  html.desktop body{min-height:calc(100vh - 36px)}
-  html.desktop .dtbar{display:flex;align-items:center;position:fixed;top:0;left:0;right:0;height:36px;padding:0 14px;background:#1a1411;color:var(--muted);font-size:12px;-webkit-app-region:drag;z-index:50}
+  html.desktop{padding-top:var(--dt,36px)}
+  html.desktop body{min-height:calc(100vh - var(--dt,36px))}
+  html.desktop .dtbar{display:flex;align-items:center;position:fixed;top:0;left:0;right:0;height:var(--dt,36px);padding:0 14px;background:#1a1411;color:var(--muted);font-size:12px;-webkit-app-region:drag;z-index:50}
   header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 0 20px}
   .logo{width:46px;height:46px;flex:none}
   .brand{display:flex;flex-direction:column;line-height:1.05}
