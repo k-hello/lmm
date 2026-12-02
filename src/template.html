@@ -49,7 +49,7 @@
   .powered{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:5px 12px}
   .powered b{color:var(--cream)}
   .steps{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 20px}
-  .step{display:flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-weight:700;font-size:14px;opacity:.8}
+  .step{display:flex;align-items:center;gap:8px;padding:8px 16px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-weight:700;font-size:14px;opacity:.8}
   .step i{font:800 13px var(--display);font-style:normal;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--card2)}
   .step.on{opacity:1;border-color:var(--teal);background:rgba(25,195,176,.12)}
   .step.on i{background:var(--teal);color:#06231f}
@@ -301,6 +301,18 @@
   .fmts{margin:0;font-size:13px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:center}
   .fmts b{background:var(--card2);border:1px solid var(--line);border-radius:99px;padding:2px 10px;font-size:12px;color:var(--cream)}
   /* views + prepare + paint */
+  #home{display:none} body[data-view="home"] #home{display:block}
+  body[data-view="home"] .steps{display:none}
+  .homeh{font:800 clamp(26px,4vw,40px)/1.05 var(--display);text-align:center;margin:8px 0 6px}
+  .homep{text-align:center;color:var(--muted);max-width:52ch;margin:0 auto 12px}
+  .hub{position:relative;width:min(100%,860px,max(560px,calc((100vh - 240px)/.8)));aspect-ratio:1/.8;margin:0 auto}
+  .star{position:absolute;left:50%;top:50%;width:34%;transform:translate(-50%,-50%) rotate(-4deg);filter:drop-shadow(0 14px 22px rgba(0,0,0,.45))}
+  .tool{position:absolute;transform:translate(-50%,-50%);width:min(27%,210px);display:flex;flex-direction:column;gap:2px;text-align:left;padding:12px 14px;border-radius:18px;border:2px solid var(--teal);background:var(--card);color:var(--text);cursor:pointer;min-height:44px;transition:.12s}
+  .tool b{font:800 clamp(14px,1.7vw,17px) var(--display)} .tool span{font-size:12px;color:var(--muted);font-weight:500}
+  .tool:hover{background:rgba(25,195,176,.16);border-color:var(--yellow)}
+  .tool.soon{border:2px dashed var(--line);opacity:.7;cursor:default} .tool.soon:hover{background:var(--card);border-color:var(--line)}
+  .tool small{position:absolute;top:8px;right:10px;font-size:10px;color:var(--muted)}
+  @media(max-width:700px){.hub{aspect-ratio:auto;display:grid;gap:10px;padding-top:150px}.star{width:150px;top:70px}.tool{position:relative;left:auto!important;top:auto!important;transform:none;width:auto}}
   body:not([data-view="asm"]) #hero, body:not([data-view="asm"]) #studio, body:not([data-view="asm"]) #dock{display:none!important}
   #prep,#paint{display:none} body[data-view="prep"] #prep, body[data-view="paint"] #paint{display:block}
   button.step{font:inherit;font-weight:700;font-size:14px;color:inherit;cursor:pointer;opacity:.85;min-height:44px}
@@ -326,7 +338,7 @@
   .small{font-size:13px;color:var(--muted)}
 </style>
 </head>
-<body data-view="asm" data-out="photos">
+<body data-view="home" data-out="photos">
 
 <!-- SPLASH -->
 
@@ -334,16 +346,32 @@
 <div class="wrap" id="app">
   <div class="dtbar" aria-hidden="true">{{NAME}}</div>
   <header>
-    <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="6" width="42" height="36" rx="9" fill="#f6f0e2"/><rect x="9" y="12" width="30" height="24" rx="5" fill="#1a1411"/><path d="M8 33 C16 20 26 16 40 14" stroke="#19c3b0" stroke-width="6" stroke-linecap="round" fill="none"/><circle cx="34" cy="31" r="4" fill="#ffc83d"/></svg>
+    <svg class="logo" data-goto="home" style="cursor:pointer" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="6" width="42" height="36" rx="9" fill="#f6f0e2"/><rect x="9" y="12" width="30" height="24" rx="5" fill="#1a1411"/><path d="M8 33 C16 20 26 16 40 14" stroke="#19c3b0" stroke-width="6" stroke-linecap="round" fill="none"/><circle cx="34" cy="31" r="4" fill="#ffc83d"/></svg>
     <div class="brand"><b>{{NAME}}</b><span>{{TAGLINE}}</span></div>
     <div class="grow"></div>
     <a class="powered" href="{{POWERED_URL}}" target="_blank" rel="noopener noreferrer" aria-label="Powered by {{POWERED_BY}} (opens in a new tab)">powered by <b>{{POWERED_BY}}</b></a>
   </header>
 
-  <nav class="steps" aria-label="Steps">
-    <button class="step" data-view="prep"><i>1</i>Prepare</button>
-    <button class="step" data-view="paint"><i>2</i>Paint <small>preview</small></button>
-    <button class="step on" data-view="asm" aria-current="step"><i>3</i>Assemble</button>
+  <section id="home" aria-label="Tools">
+    <h1 class="homeh">Pick a tool. Start anywhere.</h1>
+    <p class="homep">Already have scanned images? Go straight to Assemble. Starting from a video? Begin with Prepare.</p>
+    <div class="hub">
+      <svg class="star" viewBox="0 0 220 220" aria-hidden="true"><path d="M110.0 14.0 L129.1 70.4 L187.4 48.3 L150.9 100.7 L201.6 130.9 L146.0 138.7 L153.4 200.1 L110.0 153.0 L69.6 193.8 L73.3 139.3 L14.5 131.8 L69.1 100.7 L35.7 50.8 L90.5 69.5Z" fill="#f6f0e2" stroke="#f6f0e2" stroke-width="9" stroke-linejoin="round"/></svg>
+      <button class="tool" data-view="prep" style="left:50.0%;top:11.0%"><b>Prepare</b><span>Video to printable sheets</span></button>
+      <button class="tool" data-view="paint" style="left:80.5%;top:25.7%"><b>Paint</b><span>Digital painting preview</span></button>
+      <button class="tool" data-view="asm" style="left:88.0%;top:58.7%"><b>Assemble</b><span>Photos to animation</span></button>
+      <button class="tool soon" disabled style="left:66.9%;top:85.1%"><b>Trim and reorder</b><span>Edit your frames</span><small>soon</small></button>
+      <button class="tool soon" disabled style="left:33.1%;top:85.1%"><b>Crop outside</b><span>Show the hand-cut edges</span><small>soon</small></button>
+      <button class="tool soon" disabled style="left:12.0%;top:58.7%"><b>Keep steady</b><span>Align frame to frame</span><small>soon</small></button>
+      <button class="tool soon" disabled style="left:19.5%;top:25.7%"><b>Rotoscope</b><span>Paint over video</span><small>soon</small></button>
+      </div>
+  </section>
+
+  <nav class="steps" aria-label="Tools">
+    <button class="step on" data-view="home" aria-current="page">Tools</button>
+    <button class="step" data-view="prep">Prepare</button>
+    <button class="step" data-view="paint">Paint <small>preview</small></button>
+    <button class="step" data-view="asm">Assemble</button>
   </nav>
 
   <section id="prep" aria-label="Prepare printable sheets">

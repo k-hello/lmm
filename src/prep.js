@@ -2,14 +2,15 @@
 function setView(v){
   document.body.dataset.view = v;
   document.querySelectorAll('.step').forEach(b=>{
+    if(!b.classList.contains('step')) return;
     const on = b.dataset.view===v; b.classList.toggle('on',on);
-    if(on) b.setAttribute('aria-current','step'); else b.removeAttribute('aria-current');
+    if(on) b.setAttribute('aria-current',v==='home'?'page':'step'); else b.removeAttribute('aria-current');
   });
   if(v==='paint') paintShow();
   if(v==='prep') prepShow();
   window.scrollTo(0,0);
 }
-document.querySelectorAll('.step').forEach(b=>{ b.onclick = ()=>setView(b.dataset.view); });
+document.querySelectorAll('.step,.tool[data-view]').forEach(b=>{ b.onclick = ()=>setView(b.dataset.view); });
 document.querySelectorAll('[data-goto]').forEach(b=>{ b.onclick = ()=>setView(b.dataset.goto); });
 
 /* ================= output choice + menus ================= */
