@@ -46,9 +46,9 @@
   .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:18px}
   .step h2{font:800 24px/1.1 var(--display);margin:14px 0 8px}
   .step p{margin:0;color:var(--muted)}
-  .num{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--card2);font:800 15px var(--display)}
-  .step.t{background:var(--teal);border-color:var(--teal);color:#06302b}.step.t p{color:#0b4a43}.step.t .num{background:#0e8f80;color:#fff}
-  .step.y{background:var(--yellow);border-color:var(--yellow);color:#2a1d00}.step.y p{color:#5b4300}.step.y .num{background:#2a1d00;color:var(--yellow)}
+  .num{display:grid;place-items:center;width:56px;height:56px;border-radius:50%;background:#f6f0e2}.num svg{width:44px;height:44px}
+  .step.t{background:var(--teal);border-color:var(--teal);color:#06302b}.step.t p{color:#0b4a43}
+  .step.y{background:var(--yellow);border-color:var(--yellow);color:#2a1d00}.step.y p{color:#5b4300}
   .tag{font:700 11px var(--body);margin-left:8px;padding:2px 9px;border-radius:99px;background:rgba(0,0,0,.18);vertical-align:middle}
   .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
   .facts h3{font:800 20px/1.15 var(--display);margin:0 0 6px}
@@ -87,15 +87,15 @@
 
     <section class="steps" aria-label="How it works">
       <div class="card step">
-        <span class="num"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg></span><h2>Prepare</h2>
+        <span class="num"><svg viewBox="0 0 64 64" fill="none" stroke="#1a1411" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="14" y="10" width="38" height="46" rx="7" fill="#19c3b0" stroke="none"/><rect x="10" y="6" width="38" height="46" rx="7" fill="#ff4fa3"/><path d="M29 16c8 0 11 8 5 11s-11-2-8-7 11-3 12 3" stroke="#ffc83d" stroke-width="3"/><circle cx="19" cy="42" r="2.6" fill="#ffc83d"/><circle cx="29" cy="44" r="2.6" fill="#ffc83d"/><circle cx="39" cy="42" r="2.6" fill="#ffc83d"/></svg></span><h2>Prepare</h2>
         <p>Turn a video into printable sheets on A4, A3 or US Letter. Pick the frame rate and which parts to use.</p>
       </div>
       <div class="card step y">
-        <span class="num"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20c3 0 5-1 5-3.5L18 6l-2-2-9.5 9c-2 1.2-2.5 3.5-2.5 7z"/><path d="M14 8l2 2"/></svg></span><h2>Paint <span class="tag">preview</span></h2>
+        <span class="num"><svg viewBox="0 0 64 64" fill="none" stroke="#1a1411" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M34 6C34 6 12 28 12 41a22 22 0 0044 0C56 28 34 6 34 6z" fill="#ffc83d"/><path d="M40 26c6 8 8 14 6 20" stroke="#ff7a45" stroke-width="4"/><circle cx="30" cy="40" r="8" fill="#ff4fa3"/><circle cx="30" cy="40" r="3" fill="#f6f0e2"/><circle cx="50" cy="12" r="3.5" fill="#19c3b0"/><circle cx="56" cy="22" r="2" fill="#8a5cf6"/></svg></span><h2>Paint <span class="tag">preview</span></h2>
         <p>Paint over the printed frames with real materials. A digital painting preview is on the way.</p>
       </div>
       <div class="card step t">
-        <span class="num"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z"/></svg></span><h2>Assemble</h2>
+        <span class="num"><svg viewBox="0 0 64 64" fill="none" stroke="#1a1411" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g fill="#ff7a45"><ellipse cx="32" cy="12" rx="7" ry="9"/><ellipse cx="32" cy="52" rx="7" ry="9"/><ellipse cx="12" cy="32" rx="9" ry="7"/><ellipse cx="52" cy="32" rx="9" ry="7"/></g><g fill="#ff4fa3"><ellipse cx="18" cy="18" rx="6" ry="8" transform="rotate(-45 18 18)"/><ellipse cx="46" cy="46" rx="6" ry="8" transform="rotate(-45 46 46)"/><ellipse cx="46" cy="18" rx="8" ry="6" transform="rotate(-45 46 18)"/><ellipse cx="18" cy="46" rx="8" ry="6" transform="rotate(-45 18 46)"/></g><circle cx="32" cy="32" r="14" fill="#ffc83d"/><path d="M28 25l12 7-12 7z" fill="#1a1411"/></svg></span><h2>Assemble</h2>
         <p>Photograph or scan the sheets. Frames are found, straightened and numbered, then exported as images or an MP4.</p>
       </div>
     </section>
