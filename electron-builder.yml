@@ -24,3 +24,4 @@ publish:
   provider: github
   owner: k-hello
   repo: lmm
+  releaseType: release   # upload to the published release created from the tag
