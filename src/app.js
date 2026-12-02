@@ -199,6 +199,7 @@ async function ingest(files){
   }
   files = files.filter(f=>IMG_RE.test(f.name) || /^image\//.test(f.type||''));
   if(!files.length){ setStatus('No supported files found. Use JPG, PNG, WebP, HEIC or PDF.'); notice.fail('No supported files found','Use JPG, PNG, WebP, HEIC or PDF.'); return; }
+  const wasEmpty = frames.length===0;
   const n = files.length;
   const fresh = files.map(f=>({id:nextId++,file:f,name:(f.webkitRelativePath?f.webkitRelativePath.split('/').pop():f.name),time:f.lastModified||0,small:null,nw:0,nh:0}));
   fresh.sort(photoCmp);
@@ -222,6 +223,8 @@ async function ingest(files){
   if(failed && !photos.length) notice.fail('Could not open the photos', lastErr||'Use JPG, PNG, WebP or HEIC.');
   else notice.done(msg, failed?failed+' photo'+(failed===1?'':'s')+' could not be opened.':'');
   refreshAll(true);
+  // Result first: the first load starts playing straight away.
+  if(wasEmpty && frames.length>1 && !playing) play();
 }
 function photoCmp(a,b){
   return settings().sort==='time' ? (a.time-b.time || C.naturalCompare(a.name,b.name)) : C.naturalCompare(a.name,b.name);
@@ -422,6 +425,10 @@ async function handleDrop(e){
     const entries = [...its].map(i=>i.webkitGetAsEntry()).filter(Boolean);
     for(const en of entries) await readEntries(en,out);
   } else out.push(...e.dataTransfer.files);
+  // Drop anywhere: a video goes to Prepare, anything else to Assemble. No tool to pick first.
+  const vid = out.find(f=>/^video\//.test(f.type)||/\.(mp4|mov|webm|m4v|mkv)$/i.test(f.name));
+  if(vid){ setView('prep'); prepLoad(vid); return; }
+  setView('asm');
   ingest(out);
 }
 drop.addEventListener('drop',handleDrop);
