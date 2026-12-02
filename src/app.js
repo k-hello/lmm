@@ -51,8 +51,15 @@ function mirror(el){
 mirror($('status2')); mirror($('pStatus'));
 function canvasFrom(img){ const c=document.createElement('canvas'); c.width=img.width; c.height=img.height; c.getContext('2d').putImageData(new ImageData(img.data,img.width,img.height),0,0); return c; }
 function toBlob(canvas,fmt){ return new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(new Error('Could not encode the image')), fmt==='jpg'?'image/jpeg':'image/png', 0.95)); }
+// No quality picker: use the smallest standard size that keeps the detail of your crops (720 to 4K).
+function autoRes(){
+  const sh = frames.filter(f=>!f.excluded).map(f=>{ const q=C.quadSize(f.corners); return Math.min(q.w,q.h); }).sort((x,y)=>x-y);
+  if(!sh.length) return 1080;
+  const med = sh[sh.length>>1];
+  return [720,1080,1440,2160].find(r=>r>=med) || 2160;
+}
 function settings(){
-  return { orient:S.orient, aspect:$('sAspect').value, res:S.res, turn:$('sTurn').value, trim:+$('sTrim').value/100,
+  return { orient:S.orient, aspect:$('sAspect').value, res:autoRes(), turn:$('sTurn').value, trim:+$('sTrim').value/100,
     sens:+$('sSens').value, sort:$('sSort').value, fps:Math.max(1,Math.min(24,+$('sFps').value||8)), fmt:$('sFmt').value, prefix:$('sPrefix').value||'frame_' };
 }
 function seg(id,cb){
@@ -175,7 +182,7 @@ async function analysePhoto(ph){
     const m = 0.06;
     list = [{corners:[[ph.nw*m,ph.nh*m],[ph.nw*(1-m),ph.nh*m],[ph.nw*(1-m),ph.nh*(1-m)],[ph.nw*m,ph.nh*(1-m)]], conf:0, notes:['No frame found. Drag the corners.']}];
   }
-  return list.map((d,i)=>({ id:nextId++, photo:ph, sheetIdx:i, corners:d.corners, conf:d.conf, notes:d.notes, rot:0, excluded:false, edited:false, thumb:null, prev:null }));
+  return list.map((d,i)=>({ id:nextId++, photo:ph, sheetIdx:i, corners:d.corners, auto:d.corners.map(p=>p.slice()), conf:d.conf, notes:d.notes, rot:0, excluded:false, edited:false, thumb:null, prev:null }));
 }
 function insertFramesFor(ph, newFrames){
   // replace this photo's frames, keeping the position of the first one
@@ -233,6 +240,28 @@ function sortFrames(){
   frames.sort((a,b)=> a.photo===b.photo ? a.sheetIdx-b.sheetIdx : photoCmp(a.photo,b.photo));
 }
 
+/* ---------- undo / redo (Ctrl+Z, Ctrl+Y) ---------- */
+const undoStack = [], redoStack = [];
+const selSet = new Set();
+function snapState(){ return { list:frames.slice(), sel, st:frames.map(f=>({f,c:f.corners.map(p=>p.slice()),rot:f.rot,ex:f.excluded,ed:f.edited})) }; }
+function pushUndo(){ undoStack.push(snapState()); if(undoStack.length>150) undoStack.shift(); redoStack.length=0; }
+function restoreState(s){
+  frames.splice(0,frames.length,...s.list);
+  s.st.forEach(x=>{ x.f.corners=x.c.map(p=>p.slice()); x.f.rot=x.rot; x.f.excluded=x.ex; x.f.edited=x.ed; x.f.thumb=null; x.f.prev=null; blobCache.delete(x.f.id); });
+  sel = Math.max(0,Math.min(s.sel,frames.length-1)); selSet.clear();
+  if(edF){ if(frames.includes(edF)){ placeOverlay(); drawEditorPreview(); } else closeEditor(); }
+  refreshAll(true);
+}
+function undo(){ if(!undoStack.length){ setStatus('Nothing to undo.'); return; } redoStack.push(snapState()); restoreState(undoStack.pop()); }
+function redo(){ if(!redoStack.length) return; undoStack.push(snapState()); restoreState(redoStack.pop()); }
+document.addEventListener('keydown',e=>{
+  if(!(e.ctrlKey||e.metaKey) || /INPUT|SELECT|TEXTAREA/.test((e.target.tagName||''))) return;
+  const k = e.key.toLowerCase(), v = document.body.dataset.view;
+  if(k==='z' && !e.shiftKey){ e.preventDefault(); if(v==='paint'){ PT.strokes[PT.idx].pop(); paintDraw(); } else if(v==='asm') undo(); }
+  else if(k==='y' || (k==='z' && e.shiftKey)){ e.preventDefault(); if(v==='asm') redo(); }
+  else if(k==='a' && v==='asm' && !edF){ e.preventDefault(); selSet.clear(); frames.forEach(f=>{ if(!f.excluded) selSet.add(f); }); buildStrip(); setStatus(selSet.size+' frames selected.'); }
+});
+
 /* ---------- strip (timeline carousel) ---------- */
 let dragIdx = -1;
 function buildStrip(){
@@ -240,12 +269,18 @@ function buildStrip(){
   let n = 0;
   frames.forEach((f,i)=>{
     if(!f.thumb) f.thumb = renderFrameCanvas(f,THUMB_W);
-    const d = document.createElement('div'); d.className = 'tl'+(f.excluded?' out':''); d.draggable = true; d.dataset.i = i;
+    const d = document.createElement('div'); d.className = 'tl'+(f.excluded?' out':'')+(selSet.has(f)?' multi':''); d.draggable = true; d.dataset.i = i;
     d.appendChild(f.thumb);
     const nb = document.createElement('div'); nb.className='n'; nb.textContent = f.excluded ? 'out' : pad(++n, active().length); d.appendChild(nb);
     d.tabIndex = 0; d.setAttribute('role','button'); d.setAttribute('aria-label','Frame '+(f.excluded?'left out':nb.textContent)+', '+f.photo.name+'. Press Enter to select, E to adjust corners.');
     d.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); e.stopPropagation(); if(playing) pause(); select(i,true); } else if(e.key==='e'||e.key==='E'){ openEditor(i); } });
-    d.addEventListener('click',()=>{ if(playing) pause(); select(i,true); });
+    d.addEventListener('click',(e)=>{
+      if(playing) pause();
+      if(e.ctrlKey||e.metaKey){ selSet.has(f)?selSet.delete(f):selSet.add(f); selSet.add(frames[sel]); d.classList.toggle('multi',selSet.has(f)); return; }
+      if(e.shiftKey){ const lo=Math.min(sel,i), hi=Math.max(sel,i); selSet.clear(); for(let k=lo;k<=hi;k++) selSet.add(frames[k]); buildStrip(); return; }
+      if(selSet.size){ selSet.clear(); document.querySelectorAll('.tl.multi').forEach(x=>x.classList.remove('multi')); }
+      select(i,true);
+    });
     d.addEventListener('dblclick',()=>openEditor(i));
     d.addEventListener('dragstart',e=>{ dragIdx=i; d.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; try{e.dataTransfer.setData('text/plain',String(i));}catch(_){} });
     d.addEventListener('dragend',()=>{ dragIdx=-1; d.classList.remove('dragging'); clearDropMarks(); });
@@ -277,6 +312,7 @@ function updateStrip(instant){
 }
 function moveFrame(from,to){
   if(from===to || from<0 || to<0 || to>=frames.length) return;
+  pushUndo();
   const [f] = frames.splice(from,1); frames.splice(to,0,f); sel = to;
   refreshAll(true);
 }
@@ -393,11 +429,16 @@ $('aEarlier').onclick = ()=>moveFrame(sel,sel-1);
 $('aLater').onclick = ()=>moveFrame(sel,sel+1);
 $('aAdjust').onclick = ()=>{ if(frames[sel]) openEditor(sel); };
 function flipFrame(f){ f.rot=(f.rot+2)%4; f.edited=true; f.thumb=null; f.prev=null; blobCache.delete(f.id); }
-$('aFlip').onclick = $('stFlip').onclick = ()=>{ const f=frames[sel]; if(!f) return; flipFrame(f); refreshAll(); };
-$('aFlipAll').onclick = ()=>{ const f=frames[sel]; if(!f) return; frames.filter(x=>x.photo===f.photo).forEach(flipFrame); refreshAll(); };
-$('edFlip').onclick = ()=>{ flipFrame(edF); drawEditorPreview(); };
-$('aRotate').onclick = ()=>{ const f=frames[sel]; if(!f) return; f.rot=(f.rot+1)%4; f.edited=true; f.thumb=null; f.prev=null; refreshAll(); };
-$('aOut').onclick = ()=>{ const f=frames[sel]; if(!f) return; f.excluded=!f.excluded; refreshAll(); };
+$('aFlip').onclick = $('stFlip').onclick = ()=>{ const f=frames[sel]; if(!f) return; pushUndo(); flipFrame(f); refreshAll(); };
+$('aFlipSel').onclick = ()=>{
+  const list = selSet.size ? [...selSet] : [];
+  if(!list.length){ setStatus('Select frames first: Ctrl+click, Shift+click, or Ctrl+A for all.'); return; }
+  pushUndo(); list.forEach(flipFrame); refreshAll(true); setStatus(list.length+' frames turned upside down.');
+};
+$('aFlipAll').onclick = ()=>{ const f=frames[sel]; if(!f) return; pushUndo(); frames.filter(x=>x.photo===f.photo).forEach(flipFrame); refreshAll(); };
+$('edFlip').onclick = ()=>{ pushUndo(); flipFrame(edF); drawEditorPreview(); };
+$('aRotate').onclick = ()=>{ const f=frames[sel]; if(!f) return; pushUndo(); f.rot=(f.rot+1)%4; f.edited=true; f.thumb=null; f.prev=null; refreshAll(); };
+$('aOut').onclick = ()=>{ const f=frames[sel]; if(!f) return; pushUndo(); f.excluded=!f.excluded; refreshAll(); };
 
 /* ---------- inputs ---------- */
 ['btnFolder','btnFolder2'].forEach(id=>$(id).onclick=()=>$('inFolder').click());
@@ -446,7 +487,6 @@ $('btnClear').onclick = ()=>{
 /* ---------- settings events ---------- */
 function settingsChanged(){ resetCanvases(); refreshAll(true); }
 seg('segOrient',v=>{ S.orient=v; settingsChanged(); });
-seg('segRes',v=>{ S.res=+v; settingsChanged(); });
 ['sAspect','sTurn','sFmt','sPrefix'].forEach(id=>$(id).addEventListener('input',settingsChanged));
 $('sTrim').addEventListener('input',()=>{ $('vTrim').textContent=(+$('sTrim').value).toFixed(1)+'%'; settingsChanged(); });
 $('sSens').addEventListener('input',()=>{ $('vSens').textContent=(+$('sSens').value).toFixed(2); });
@@ -469,11 +509,6 @@ function updateSummary(){
   const act = active(); const s = settings(); const o = outputSize();
   const check = act.filter(f=>f.conf<0.7 && !f.edited).length;
   $('summary').innerHTML = '<b>'+act.length+'</b> frames &middot; <b>'+(act.length/s.fps).toFixed(1)+' s</b> at '+s.fps+' fps &middot; <b>'+o.w+'&times;'+o.h+'</b>'+(check?' &middot; <b style="color:var(--yellow)">'+check+' to check</b>':'');
-  const short = act.map(f=>{ const q=C.quadSize(f.corners); return Math.min(q.w,q.h); }).sort((a,b)=>a-b);
-  if(short.length){
-    const med = short[short.length>>1];
-    $('resHint').innerHTML = 'Your crops are about <b>'+Math.round(med)+' px</b> on the short side. '+(med>=s.res?'That is enough for this quality.':'<b>This quality would enlarge them</b> with no extra detail. Try '+(med>=1440?'2K':med>=1080?'Full HD':'HD')+' for the sharpest result.');
-  } else $('resHint').textContent = '';
   $('ffcmd').textContent = 'ffmpeg -framerate '+s.fps+' -i '+s.prefix+'%0'+Math.max(3,String(act.length||1).length)+'d.'+s.fmt+' -i music.mp3 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest stopmotion.mp4';
   $('btnVideo').disabled = !act.length || !('VideoEncoder' in window);
   $('btnVideo').title = ('VideoEncoder' in window) ? '' : 'Use Chrome or Edge to make the MP4 here';
@@ -525,18 +560,27 @@ function buildOverlay(){
     h.addEventListener('keydown',e=>{
       const k = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]; if(!k) return;
       e.preventDefault(); e.stopPropagation();
-      const st = (e.shiftKey?0.01:0.002);
+      pushUndo(); const st = (e.shiftKey?0.01:0.002);
       const p = edF.corners[i];
       edF.corners[i] = [Math.min(ph.nw,Math.max(0,p[0]+k[0]*st*ph.nw)), Math.min(ph.nh,Math.max(0,p[1]+k[1]*st*ph.nh))];
       edF.edited = true; edF.thumb=null; edF.prev=null; blobCache.delete(edF.id);
       placeOverlay(); drawEditorPreview();
     });
     h.addEventListener('pointerdown',e=>{
-      e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add('drag');
+      e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add('drag'); pushUndo();
+      // Snap targets: this photo's other frame corners, this frame's first detected corners, and the photo's own corners.
+      const targets = [[0,0],[ph.nw,0],[ph.nw,ph.nh],[0,ph.nh]];
+      frames.forEach(fr=>{ if(fr.photo===ph){ if(fr!==edF) fr.corners.forEach(p=>targets.push(p)); else if(fr.auto) targets.push(fr.auto[i]); } });
       const mv = (ev)=>{
         const r = $('edStage').getBoundingClientRect();
         const x = Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width)), y = Math.min(1,Math.max(0,(ev.clientY-r.top)/r.height));
-        edF.corners[i] = [x*ph.nw, y*ph.nh]; edF.edited = true; edF.thumb=null; edF.prev=null; blobCache.delete(edF.id);
+        let px = x*ph.nw, py = y*ph.nh;
+        if(!ev.altKey){ // hold Alt to move freely
+          const lim = ph.nw*0.025; let best = null, bd = lim;
+          targets.forEach(t=>{ const d = Math.hypot(t[0]-px,t[1]-py); if(d<bd){ bd=d; best=t; } });
+          if(best){ px=best[0]; py=best[1]; h.classList.add('snap'); } else h.classList.remove('snap');
+        }
+        edF.corners[i] = [px, py]; edF.edited = true; edF.thumb=null; edF.prev=null; blobCache.delete(edF.id);
         placeOverlay(); drawEditorPreview();
       };
       const up = ()=>{ h.classList.remove('drag'); h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up); };
@@ -577,8 +621,8 @@ function stepEditor(d){ const i = frames.indexOf(edF)+d; if(frames[i]) openEdito
 $('edDone').onclick = closeEditor;
 $('edPrev').onclick = ()=>stepEditor(-1);
 $('edNext').onclick = ()=>stepEditor(1);
-$('edRot').onclick = ()=>{ edF.rot=(edF.rot+1)%4; edF.edited=true; edF.thumb=null; edF.prev=null; blobCache.delete(edF.id); drawEditorPreview(); };
-$('edExcl').onclick = ()=>{ edF.excluded=!edF.excluded; drawEditorPreview(); };
+$('edRot').onclick = ()=>{ pushUndo(); edF.rot=(edF.rot+1)%4; edF.edited=true; edF.thumb=null; edF.prev=null; blobCache.delete(edF.id); drawEditorPreview(); };
+$('edExcl').onclick = ()=>{ pushUndo(); edF.excluded=!edF.excluded; drawEditorPreview(); };
 $('edReset').onclick = async ()=>{
   const ph = edF.photo; const at = frames.indexOf(edF);
   try{ const nf = await analysePhoto(ph); insertFramesFor(ph,nf); blobCache.clear(); const idx = frames.findIndex(x=>x.photo===ph); openEditor(idx>=0?idx:0); }catch(e){}
@@ -589,10 +633,10 @@ $('edAdd').onclick = ()=>{
   const sc = Math.min(1, 0.5*ph.nw/w, 0.5*ph.nh/h);
   const hw = w*sc/2, hh = h*sc/2;
   const nf = { id:nextId++, photo:ph, sheetIdx:99, corners:[[cx-hw,cy-hh],[cx+hw,cy-hh],[cx+hw,cy+hh],[cx-hw,cy+hh]], conf:1, notes:['Added by hand'], rot:0, excluded:false, edited:true, thumb:null, prev:null };
-  const at = frames.indexOf(edF)+1; frames.splice(at,0,nf); openEditor(at);
+  pushUndo(); const at = frames.indexOf(edF)+1; frames.splice(at,0,nf); openEditor(at);
 };
 $('edDel').onclick = ()=>{
-  const at = frames.indexOf(edF); const ph = edF.photo;
+  pushUndo(); const at = frames.indexOf(edF); const ph = edF.photo;
   blobCache.delete(edF.id); frames.splice(at,1);
   if(!frames.length){ closeEditor(); return; }
   openEditor(Math.min(at,frames.length-1));

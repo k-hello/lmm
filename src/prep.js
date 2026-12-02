@@ -340,6 +340,15 @@ $('pcClear').onclick = ()=>{ PT.strokes[PT.idx] = []; paintDraw(); };
   const pt = (e)=>{ const r = cv.getBoundingClientRect(); return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]; };
   cv.addEventListener('pointerdown',e=>{ drawing = true; cv.setPointerCapture(e.pointerId); PT.cur = {tool:PT.tool,color:PT.color,size:PT.size*(cv.width/640),pts:[pt(e)]}; PT.strokes[PT.idx].push(PT.cur); paintDraw(); });
   cv.addEventListener('pointermove',e=>{ if(!drawing) return; PT.cur.pts.push(pt(e)); paintDraw(); });
+  const cur = $('pcCur');
+  const place = (e)=>{
+    const d = Math.max(6, PT.size*cv.clientWidth/640);
+    cur.style.display='block'; cur.style.width=d+'px'; cur.style.height=d+'px'; cur.style.left=e.clientX+'px'; cur.style.top=e.clientY+'px';
+    if(PT.tool==='eraser'){ cur.style.background='rgba(255,255,255,.25)'; cur.style.borderStyle='dashed'; }
+    else { cur.style.background=PT.color; cur.style.borderStyle='solid'; }
+  };
+  cv.addEventListener('pointermove',place); cv.addEventListener('pointerdown',place);
+  cv.addEventListener('pointerleave',()=>{ cur.style.display='none'; });
   const end = ()=>{ drawing = false; PT.cur = null; };
   cv.addEventListener('pointerup',end); cv.addEventListener('pointercancel',end);
 })();

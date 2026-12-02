@@ -122,6 +122,10 @@
   /* timeline carousel */
   #tlWrap{margin-top:16px;position:relative}
   #strip{position:relative;display:flex;gap:10px;overflow-x:auto;padding:18px calc(50% - var(--tlw)/2);scroll-snap-type:x proximity;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+  .tl.multi{outline:3px solid var(--yellow);outline-offset:2px;border-radius:6px}
+  .handle.snap{background:var(--yellow)!important;transform:scale(1.25)}
+  #pcWrap{position:relative} #pcCur{position:fixed;pointer-events:none;border-radius:50%;z-index:60;transform:translate(-50%,-50%);display:none;border:2px solid #fff;mix-blend-mode:normal;box-shadow:0 0 0 1px #000}
+  #pcv{cursor:none}
   .tl{flex:none;width:var(--tlw);position:relative;transition:transform .2s,opacity .2s,filter .2s;transform-origin:center bottom;cursor:grab;scroll-snap-align:center}
   .tl canvas{display:block;width:100%;height:auto;border-radius:10px;border:3px solid transparent;background:#000}
   .tl .n{position:absolute;left:6px;top:6px;font:800 12px var(--display);background:rgba(10,8,6,.78);padding:1px 8px;border-radius:99px}
@@ -462,7 +466,7 @@
     <div class="studio-grid">
       <div class="card">
         <h3><span class="dot"></span>Frame</h3>
-        <div id="pcWrap"><canvas id="pcv" width="640" height="360" role="img" aria-label="Painting canvas (preview)"></canvas></div>
+        <div id="pcWrap"><div id="pcCur" aria-hidden="true"></div><canvas id="pcv" width="640" height="360" role="img" aria-label="Painting canvas (preview)"></canvas></div>
         <div class="ctrls" style="justify-content:center;margin-top:12px">
           <button class="ico" id="pcPrev" aria-label="Previous frame">&#9664;</button>
           <b id="pcNo">001 / 004</b>
@@ -557,6 +561,7 @@
                 <button id="aLater">Move later &rarr;</button>
                 <button id="aFlip">Turn upside down (180&deg;)</button>
                 <button id="aFlipAll">Turn the whole photo upside down</button>
+                <button id="aFlipSel">Turn selected frames upside down</button>
                 <button id="aRotate">Rotate 90&deg;</button>
                 <button id="aOut">Leave out</button>
               </div>
@@ -575,10 +580,6 @@
           <div class="field">Orientation
             <div class="seg" id="segOrient"><button data-v="landscape" class="on">Horizontal</button><button data-v="portrait">Vertical</button></div>
           </div>
-          <div class="field">Quality
-            <div class="seg" id="segRes"><button data-v="720">HD</button><button data-v="1080" class="on">Full HD</button><button data-v="1440">2K</button><button data-v="2160">4K</button></div>
-          </div>
-          <p class="hint" id="resHint"></p>
           <div class="field only-photos">Image format
             <select id="sFmt"><option value="png">PNG (best quality)</option><option value="jpg">JPG (smaller files)</option></select>
           </div>
