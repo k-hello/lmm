@@ -1,0 +1,35 @@
+/* Desktop only: update footer. Does nothing in a normal browser. */
+(function(){
+  const d = window.lmmDesktop;
+  if(!d) return;
+  const foot = document.getElementById('appfoot'), btn = document.getElementById('updBtn'),
+        txt = document.getElementById('updTxt'), ver = document.getElementById('updVer'),
+        auto = document.getElementById('autoUpd');
+  foot.hidden = false;
+  ver.textContent = 'v' + d.version;
+  let state = 'idle', timer = null, readyVer = '';
+  const set = (s, label, disabled) => { state = s; btn.dataset.state = s; txt.textContent = label; btn.disabled = !!disabled; };
+  const idle = () => set('idle', 'Check for updates', false);
+  const later = (ms, fn) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
+  idle();
+
+  d.getSettings().then(s => { auto.checked = !!s.autoUpdate; });
+  auto.addEventListener('change', () => d.setAutoUpdate(auto.checked));
+
+  btn.addEventListener('click', async () => {
+    if(state === 'ready'){ d.restart(!!(window.__lmmHasWork && window.__lmmHasWork())); return; }
+    if(state !== 'idle') return;
+    set('checking', 'Checking...', true);
+    d.checkForUpdates();
+  });
+
+  d.onUpdate((e) => {
+    clearTimeout(timer);
+    if(e.state === 'checking') set('checking', 'Checking...', true);
+    else if(e.state === 'none'){ set('none', 'Up to date', true); later(1800, idle); }
+    else if(e.state === 'available'){ readyVer = e.version || ''; set('downloading', 'Downloading update...', true); }
+    else if(e.state === 'downloading') set('downloading', 'Downloading update ' + Math.round(e.percent || 0) + '%', true);
+    else if(e.state === 'ready'){ set('ready', 'Update ready, restart to enjoy!', false); }
+    else if(e.state === 'error'){ set('error', "Couldn't check for updates", true); later(3000, idle); }
+  });
+})();

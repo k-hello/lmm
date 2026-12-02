@@ -1,0 +1,26 @@
+appId: to.digni.lmm
+productName: Lara's Mixed Media
+copyright: digni.to
+directories:
+  output: release
+  buildResources: build
+# Allowlist: only the app itself goes into the installer. Notes, sources and tests stay out.
+files:
+  - electron/**
+  - dist/desktop/**
+  - package.json
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.png
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  artifactName: LMM-Setup.${ext}
+publish:
+  provider: github
+  owner: k-hello
+  repo: lmm

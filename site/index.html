@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{NAME}} - {{TAGLINE}}</title>
+<meta name="description" content="Print your video as sheets, paint over them by hand, photograph or scan them, and get a straightened, numbered animation back.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=DM+Sans:wght@400;500;700&display=swap">
+<style>
+  :root{--ink:#1a1411;--card:#2b221c;--card2:#352a23;--line:#4a3b31;--cream:#f6f0e2;--muted:#b7a999;--teal:#19c3b0;--yellow:#ffc83d;--terra:#ff7a45;
+    --display:"Bricolage Grotesque","DM Sans",system-ui,sans-serif;--body:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;min-height:100vh;color:var(--cream);font:16px/1.5 var(--body);-webkit-font-smoothing:antialiased;background-color:#0f2421;
+    background-image:linear-gradient(rgba(25,195,176,.16) 1px,transparent 1px),linear-gradient(90deg,rgba(25,195,176,.16) 1px,transparent 1px),linear-gradient(rgba(25,195,176,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(25,195,176,.07) 1px,transparent 1px);
+    background-size:120px 120px,120px 120px,24px 24px,24px 24px}
+  a{color:inherit}
+  :focus-visible{outline:3px solid var(--yellow);outline-offset:3px;border-radius:8px}
+  .wrap{max-width:1120px;margin:0 auto;padding:22px clamp(16px,4vw,32px) 40px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:34px}
+  .logo{width:44px;height:44px;flex:none}
+  .brand{display:flex;flex-direction:column;line-height:1.05}
+  .brand b{font:800 21px/1.05 var(--display);letter-spacing:-.01em}
+  .brand span{font:italic 700 14px var(--body);color:var(--teal)}
+  .grow{flex:1}
+  .powered{font-size:12px;color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:99px;padding:5px 12px}
+  .powered b{color:var(--cream)}
+  .hero{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:18px;align-items:stretch}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:28px;padding:clamp(22px,4vw,40px)}
+  h1{font:800 clamp(38px,6.4vw,72px)/.98 var(--display);letter-spacing:-.025em;margin:0 0 18px}
+  .lead{color:var(--muted);font-size:17px;max-width:46ch;margin:0 0 26px}
+  .cta{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:8px;font:700 16px var(--body);text-decoration:none;border-radius:99px;padding:14px 24px;border:2px solid var(--line);background:var(--card2);color:var(--cream);transition:transform .12s}
+  .btn:hover{transform:translateY(-2px)}
+  .btn.main{background:var(--yellow);border-color:var(--yellow);color:#2a1d00;box-shadow:0 4px 0 #b88a14}
+  .note{font-size:13px;color:var(--muted);margin:16px 0 0;max-width:52ch}
+  .art{background:#142d29;border-color:#1f4a43;display:flex;align-items:center;justify-content:center;padding:18px}
+  .art svg{width:100%;max-width:340px;height:auto;filter:drop-shadow(0 18px 28px rgba(0,0,0,.45))}
+  .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:18px}
+  .step h2{font:800 24px/1.1 var(--display);margin:14px 0 8px}
+  .step p{margin:0;color:var(--muted)}
+  .num{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--card2);font:800 15px var(--display)}
+  .step.t{background:var(--teal);border-color:var(--teal);color:#06302b}.step.t p{color:#0b4a43}.step.t .num{background:#0e8f80;color:#fff}
+  .step.y{background:var(--yellow);border-color:var(--yellow);color:#2a1d00}.step.y p{color:#5b4300}.step.y .num{background:#2a1d00;color:var(--yellow)}
+  .tag{font:700 11px var(--body);margin-left:8px;padding:2px 9px;border-radius:99px;background:rgba(0,0,0,.18);vertical-align:middle}
+  .facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}
+  .facts h3{font:800 20px/1.15 var(--display);margin:0 0 6px}
+  .facts p{margin:0;color:var(--muted)}
+  footer{margin-top:34px;display:flex;flex-wrap:wrap;gap:12px 22px;justify-content:space-between;color:var(--muted);font-size:13px}
+  footer a{color:var(--muted)} footer a:hover{color:#fff}
+  @media(max-width:860px){.hero,.steps,.facts{grid-template-columns:minmax(0,1fr)}.art svg{max-width:260px}}
+  @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="6" width="42" height="36" rx="9" fill="#f6f0e2"/><rect x="9" y="12" width="30" height="24" rx="5" fill="#1a1411"/><path d="M8 33 C16 20 26 16 40 14" stroke="#19c3b0" stroke-width="6" stroke-linecap="round" fill="none"/><circle cx="34" cy="31" r="4" fill="#ffc83d"/></svg>
+    <div class="brand"><b>{{NAME}}</b><span>{{TAGLINE}}</span></div>
+    <div class="grow"></div>
+    <a class="powered" href="{{POWERED_URL}}" target="_blank" rel="noopener noreferrer">powered by <b>{{POWERED_BY}}</b></a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="card">
+        <h1>Painted frames in. Animation out.</h1>
+        <p class="lead">Print your video as sheets, paint over them by hand, photograph or scan them. The app finds every frame, straightens it, numbers it and plays your animation.</p>
+        <div class="cta">
+          <a class="btn main" href="https://github.com/{{REPO}}/releases/latest/download/{{INSTALLER}}">Download for Windows</a>
+          <a class="btn" href="app/">Try it in your browser</a>
+        </div>
+        <p class="note">Windows 10 and 11. The installer updates itself. It isn't code-signed yet, so Windows may show a blue "protected your PC" screen the first time: choose "More info", then "Run anyway".</p>
+      </div>
+      <div class="card art">
+        <svg viewBox="0 0 300 400" role="img" aria-label="A printed sheet with four frames, corner marks and numbers, one of them painted over">
+          <rect width="300" height="400" rx="6" fill="#f6f0e2"/>
+          <g fill="#2b221c">
+            <rect x="26" y="30" width="116" height="150" rx="3" fill="#cfc6b3"/><rect x="158" y="30" width="116" height="150" rx="3" fill="#cfc6b3"/>
+            <rect x="26" y="206" width="116" height="150" rx="3" fill="#cfc6b3"/><rect x="158" y="206" width="116" height="150" rx="3" fill="#cfc6b3"/>
+          </g>
+          <path d="M34 160 C60 90 100 70 136 52" stroke="#19c3b0" stroke-width="16" stroke-linecap="round" fill="none"/>
+          <circle cx="108" cy="130" r="13" fill="#ffc83d"/>
+          <path d="M170 60 C200 120 240 110 266 150" stroke="#ff7a45" stroke-width="12" stroke-linecap="round" fill="none"/>
+          <g stroke="#1a1411" stroke-width="1.6" fill="none">
+            <path d="M16 30h8M26 20v8M152 30h8M158 20v8M284 30h-8M274 20v8"/>
+            <path d="M16 180h8M26 190v-8M152 180h8M158 190v-8M284 180h-8M274 190v-8"/>
+            <path d="M16 206h8M26 196v8M152 206h8M158 196v8M284 206h-8M274 196v8"/>
+            <path d="M16 356h8M26 366v-8M152 356h8M158 366v-8M284 356h-8M274 366v-8"/>
+          </g>
+          <g font-family="DM Sans,sans-serif" font-size="11" font-weight="700" fill="#1a1411"><text x="26" y="196">001</text><text x="158" y="196">002</text><text x="26" y="372">003</text><text x="158" y="372">004</text></g>
+        </svg>
+      </div>
+    </section>
+
+    <section class="steps" aria-label="How it works">
+      <div class="card step">
+        <span class="num">1</span><h2>Prepare</h2>
+        <p>Turn a video into printable sheets on A4, A3 or US Letter. Pick the frame rate and which parts to use.</p>
+      </div>
+      <div class="card step y">
+        <span class="num">2</span><h2>Paint <span class="tag">preview</span></h2>
+        <p>Paint over the printed frames with real materials. A digital painting preview is on the way.</p>
+      </div>
+      <div class="card step t">
+        <span class="num">3</span><h2>Assemble</h2>
+        <p>Photograph or scan the sheets. Frames are found, straightened and numbered, then exported as images or an MP4.</p>
+      </div>
+    </section>
+
+    <section class="facts">
+      <div class="card"><h3>Everything stays on your computer</h3><p>Photos, scans and exports are processed on your machine. Nothing is uploaded.</p></div>
+      <div class="card"><h3>Works with what you have</h3><p>JPG, PNG, WebP, iPhone HEIC photos and scanner PDFs, one frame or a whole sheet at a time.</p></div>
+    </section>
+  </main>
+
+  <footer>
+    <span>{{NAME}} - {{TAGLINE}}</span>
+    <span><a href="https://github.com/{{REPO}}/releases" target="_blank" rel="noopener noreferrer">All versions</a> &nbsp;&middot;&nbsp; <a href="{{POWERED_URL}}" target="_blank" rel="noopener noreferrer">{{POWERED_BY}}</a></span>
+  </footer>
+</div>
+</body>
+</html>

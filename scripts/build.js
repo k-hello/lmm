@@ -1,0 +1,63 @@
+// Usage: node scripts/build.js web|desktop
+// web     -> dist/web/index.html       (libraries from CDN; used for the browser/artifact/Pages build)
+// desktop -> dist/desktop/*            (libraries and fonts bundled locally; works offline)
+const fs = require('fs'), path = require('path');
+const root = path.join(__dirname, '..');
+const arg = process.argv[2];
+const mode = arg === 'desktop' ? 'desktop' : arg === 'site' ? 'site' : 'web';
+const rd = (f) => fs.readFileSync(path.join(root, f), 'utf8');
+const brand = JSON.parse(rd('brand.json'));
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const tokens = (s) => s
+  .replace(/\{\{NAME\}\}/g, brand.name).replace(/\{\{TAGLINE\}\}/g, brand.tagline)
+  .replace(/\{\{POWERED_BY\}\}/g, brand.poweredBy).replace(/\{\{POWERED_URL\}\}/g, brand.poweredUrl)
+  .replace(/\{\{PDF_PRODUCER\}\}/g, brand.pdfProducer)
+  .replace(/\{\{REPO\}\}/g, brand.githubRepo).replace(/\{\{INSTALLER\}\}/g, brand.installerFile);
+
+if (mode === 'site') {
+  // GitHub Pages: landing page at /, browser version of the app at /app/
+  const o = path.join(root, 'dist', 'site');
+  fs.rmSync(o, { recursive: true, force: true }); fs.mkdirSync(path.join(o, 'app'), { recursive: true });
+  fs.writeFileSync(path.join(o, 'index.html'), tokens(rd('site/index.html')));
+  require('child_process').execFileSync(process.execPath, [__filename, 'web'], { stdio: 'inherit' });
+  fs.copyFileSync(path.join(root, 'dist', 'web', 'index.html'), path.join(o, 'app', 'index.html'));
+  fs.writeFileSync(path.join(o, '.nojekyll'), '');
+  console.log('site built ->', path.relative(root, o));
+  process.exit(0);
+}
+
+let app = rd('src/app.js').replace('/*__PREP__*/', () => rd('src/prep.js'));
+let html = rd('src/template.html');
+html = html.replace('/*__CORE__*/', () => rd('src/core.js'));
+html = html.replace('/*__DESKTOP__*/', () => (mode === 'desktop' ? rd('src/desktop.js') : ''));
+html = html.replace('/*__APP__*/', () => app);
+html = tokens(html);
+
+const out = path.join(root, 'dist', mode);
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+
+if (mode === 'desktop') {
+  const v = path.join(out, 'vendor'); fs.mkdirSync(path.join(v, 'fonts'), { recursive: true });
+  const nm = (p) => path.join(root, 'node_modules', p);
+  fs.copyFileSync(nm('heic2any/dist/heic2any.min.js'), path.join(v, 'heic2any.min.js'));
+  fs.copyFileSync(nm('pdfjs-dist/build/pdf.min.js'), path.join(v, 'pdf.min.js'));
+  fs.copyFileSync(nm('pdfjs-dist/build/pdf.worker.min.js'), path.join(v, 'pdf.worker.min.js'));
+  fs.copyFileSync(nm('mp4-muxer/build/mp4-muxer.js'), path.join(v, 'mp4-muxer.js'));
+  const fonts = [['bricolage-grotesque', 'Bricolage Grotesque', [500, 700, 800]], ['dm-sans', 'DM Sans', [400, 500, 700]]];
+  let css = '';
+  for (const [pkg, fam, ws] of fonts) for (const w of ws) {
+    const f = `${pkg}-latin-${w}-normal.woff2`;
+    fs.copyFileSync(nm(`@fontsource/${pkg}/files/${f}`), path.join(v, 'fonts', f));
+    css += `@font-face{font-family:"${fam}";font-style:normal;font-weight:${w};font-display:swap;src:url(fonts/${f}) format("woff2")}\n`;
+  }
+  fs.writeFileSync(path.join(v, 'fonts.css'), css);
+  const swap = (from, to, label) => { if (!html.includes(from)) throw new Error('build: missing ' + label); html = html.split(from).join(to); };
+  swap('https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js', 'vendor/heic2any.min.js', 'heic2any url');
+  swap('https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/', 'vendor/', 'pdfjs url');
+  swap('https://cdn.jsdelivr.net/npm/mp4-muxer@5.1.3/build/mp4-muxer.min.js', 'vendor/mp4-muxer.js', 'mp4-muxer url');
+  html = html.replace(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">\s*\n?\s*<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com[^>]*>/, '<link rel="stylesheet" href="vendor/fonts.css">');
+  if (/googleapis|cdn\.jsdelivr/.test(html)) throw new Error('build: external URL left in desktop build');
+}
+fs.writeFileSync(path.join(out, 'index.html'), html);
+console.log(mode, 'built', html.length, 'bytes ->', path.relative(root, out));

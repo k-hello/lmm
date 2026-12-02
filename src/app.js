@@ -1,0 +1,748 @@
+(function(){
+'use strict';
+const C = FrameCore;
+const $ = (id)=>document.getElementById(id);
+const MAXDEC = 7000, SRC = 1100, THUMB_W = 240, PREV_W = 720;
+const IMG_RE = /\.(jpe?g|png|webp|bmp|gif|avif|heic|heif)$/i;
+
+const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const S = { orient:'landscape', res:1080, loop:'loop' };
+let photos = [], frames = [], sel = 0, nextId = 1;
+window.__lmmHasWork = ()=>frames.length>0;
+let playing = false, dir = 1, timer = null, nextAt = 0;
+let audioFile = null, audioEl = null, audioUrl = null;
+let downloadsCap = null;
+const blobCache = new Map();
+
+/* ---------- small helpers ---------- */
+const sleep = (ms)=>new Promise(r=>setTimeout(r,ms));
+const pad = (n,total)=>String(n).padStart(Math.max(3,String(total).length),'0');
+function setStatus(t){ $('status').textContent = t; }
+let lastFrac = null;
+function setBar(id,f){ const b=$(id); b.style.display = f==null?'none':'block'; if(f!=null) b.firstElementChild.style.width=(f*100)+'%'; if(id!=='bar') lastFrac = f; }
+
+/* ---------- activity notice (top of the screen) ---------- */
+const notice = (function(){
+  const el=$('toast'), T=$('toastT'), S=$('toastS'), B=$('toastB'), BB=$('toastBar'); let hideT=0, busy=false;
+  const showEl=()=>{ clearTimeout(hideT); el.classList.add('show'); };
+  const mode=(m)=>{ el.classList.remove('done','err'); if(m) el.classList.add(m); };
+  const prog=(f)=>{ if(f==null){ BB.classList.add('ind'); B.style.width=''; } else { BB.classList.remove('ind'); B.style.width=Math.round(f*100)+'%'; } };
+  return {
+    get busy(){ return busy; },
+    start(title,sub){ busy=true; mode(); showEl(); T.textContent=title; S.textContent=sub||''; prog(null); },
+    update(sub,f,title){ busy=true; mode(); showEl(); if(title) T.textContent=title; S.textContent=sub||''; prog(f); },
+    done(msg,sub){ busy=false; mode('done'); showEl(); T.textContent=msg; S.textContent=sub||''; hideT=setTimeout(()=>el.classList.remove('show'),4500); },
+    fail(msg,sub){ busy=false; mode('err'); showEl(); T.textContent=msg; S.textContent=sub||''; hideT=setTimeout(()=>el.classList.remove('show'),8000); },
+    hide(){ busy=false; clearTimeout(hideT); el.classList.remove('show'); }
+  };
+})();
+function mirror(el){
+  const titleFor = (t)=> /^Opening/.test(t)?'Opening your video' : /^Making sheet/.test(t)?'Making your print sheets' : /^(Rendering|Packing)/.test(t)?'Getting your photos ready' : /^(Encoding|Reading)/.test(t)?'Making your video' : 'Working';
+  new MutationObserver(()=>{
+    const t = el.textContent.trim();
+    if(!t){ if(notice.busy) notice.hide(); return; }
+    if(/^Drawing/.test(t)) return;
+    if(/^Save cancelled/.test(t)){ notice.hide(); return; }
+    if(/^(Export failed|Video export failed|Could not|This video|This browser|Drop a video)/.test(t)){ notice.fail(t); return; }
+    if(/^(Opening|Making sheet|Rendering|Packing|Encoding|Reading)/.test(t)){ notice.update(t,lastFrac,titleFor(t)); return; }
+    notice.done(t);
+  }).observe(el,{childList:true,characterData:true,subtree:true});
+}
+mirror($('status2')); mirror($('pStatus'));
+function canvasFrom(img){ const c=document.createElement('canvas'); c.width=img.width; c.height=img.height; c.getContext('2d').putImageData(new ImageData(img.data,img.width,img.height),0,0); return c; }
+function toBlob(canvas,fmt){ return new Promise((res,rej)=>canvas.toBlob(b=>b?res(b):rej(new Error('Could not encode the image')), fmt==='jpg'?'image/jpeg':'image/png', 0.95)); }
+function settings(){
+  return { orient:S.orient, aspect:$('sAspect').value, res:S.res, turn:$('sTurn').value, trim:+$('sTrim').value/100,
+    sens:+$('sSens').value, sort:$('sSort').value, fps:Math.max(1,Math.min(24,+$('sFps').value||8)), fmt:$('sFmt').value, prefix:$('sPrefix').value||'frame_' };
+}
+function seg(id,cb){
+  const el=$(id);
+  el.addEventListener('click',e=>{
+    const b=e.target.closest('button'); if(!b) return;
+    [...el.children].forEach(x=>x.classList.toggle('on',x===b)); cb(b.dataset.v);
+  });
+}
+function active(){ return frames.filter(f=>!f.excluded); }
+
+/* ---------- decode ---------- */
+const heicCache = new WeakMap();
+const isHeic = (f)=>/\.(heic|heif)$/i.test(f.name||'') || /image\/hei[cf]/i.test(f.type||'');
+let heicLoader = null;
+function loadHeic(){
+  if(window.heic2any) return Promise.resolve();
+  if(heicLoader) return heicLoader;
+  heicLoader = new Promise((res,rej)=>{
+    const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+    s.onload = res; s.onerror = ()=>{ heicLoader = null; rej(new Error('Could not load the HEIC converter. Check your connection, or export the photos as JPG.')); };
+    document.head.appendChild(s);
+  });
+  return heicLoader;
+}
+async function toBitmap(file){
+  const src = heicCache.get(file) || file;
+  try{ return await createImageBitmap(src,{imageOrientation:'from-image'}); }catch(e){}
+  try{ return await createImageBitmap(src); }catch(e){ if(!isHeic(file)) throw e; }
+  await loadHeic();
+  let out = await window.heic2any({blob:file,toType:'image/jpeg',quality:0.92});
+  if(Array.isArray(out)) out = out[0];
+  heicCache.set(file,out);
+  return createImageBitmap(out);
+}
+/* ---------- scanner PDFs ---------- */
+let pdfLoader = null;
+const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+function loadPdfjs(){
+  if(window.pdfjsLib) return Promise.resolve();
+  if(pdfLoader) return pdfLoader;
+  pdfLoader = new Promise((res,rej)=>{
+    const s = document.createElement('script'); s.src = PDFJS+'pdf.min.js';
+    s.onload = ()=>{ try{ pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS+'pdf.worker.min.js'; res(); }catch(e){ rej(e); } };
+    s.onerror = ()=>{ pdfLoader = null; rej(new Error('Could not load the PDF reader. Check your connection.')); };
+    document.head.appendChild(s);
+  });
+  return pdfLoader;
+}
+const isPdf = (f)=>/\.pdf$/i.test(f.name||'') || f.type==='application/pdf';
+async function pdfToFiles(file,onPage){
+  await loadPdfjs();
+  const data = new Uint8Array(await file.arrayBuffer());
+  let doc;
+  try{ doc = await pdfjsLib.getDocument({data}).promise; }
+  catch(e){ throw new Error(e && e.name==='PasswordException' ? file.name+' is password protected.' : 'Could not read '+file.name+'.'); }
+  const n = Math.min(doc.numPages,200), base = file.name.replace(/\.pdf$/i,''), out = [];
+  for(let p=1;p<=n;p++){
+    if(onPage) onPage(p,n);
+    const page = await doc.getPage(p), v1 = page.getViewport({scale:1});
+    const sc = Math.min(300/72, 4200/Math.max(v1.width,v1.height)), vp = page.getViewport({scale:sc});
+    const cv = document.createElement('canvas'); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0,0,cv.width,cv.height);
+    await page.render({canvasContext:ctx,viewport:vp}).promise;
+    const blob = await toBlob(cv,'jpg');
+    out.push(new File([blob], base+'_p'+String(p).padStart(3,'0')+'.jpg', {type:'image/jpeg',lastModified:file.lastModified}));
+    page.cleanup(); cv.width = 1;
+  }
+  doc.destroy(); return out;
+}
+async function decodeFile(file, maxSide){
+  const bmp = await toBitmap(file);
+  const nw = bmp.width, nh = bmp.height;
+  const s = Math.min(1, maxSide/Math.max(nw,nh));
+  const w = Math.round(nw*s), h = Math.round(nh*s);
+  const c = document.createElement('canvas'); c.width=w; c.height=h;
+  const ctx = c.getContext('2d',{willReadFrequently:true});
+  ctx.imageSmoothingQuality='high';
+  ctx.drawImage(bmp,0,0,w,h); if(bmp.close) bmp.close();
+  const id = ctx.getImageData(0,0,w,h);
+  return { data:id.data, width:w, height:h, nw, nh, scale:s };
+}
+
+/* ---------- output geometry ---------- */
+function medianAspect(){
+  const a = active().map(f=>{const q=C.quadSize(f.corners);return Math.max(q.w,q.h)/Math.min(q.w,q.h);}).sort((x,y)=>x-y);
+  return a.length ? a[a.length>>1] : 16/9;
+}
+function outputSize(){
+  const s = settings(); let r;
+  if(s.aspect==='match') r = medianAspect(); else { const p=s.aspect.split(':').map(Number); r=p[0]/p[1]; }
+  r = Math.max(1,r);
+  const short = s.res, long = Math.round(short*r/2)*2;
+  return s.orient==='landscape' ? {w:long,h:short} : {w:short,h:long};
+}
+function rotationFor(f){
+  const s = settings(); const q = C.quadSize(f.corners); let k0 = 0;
+  if(s.turn!=='none'){
+    const wantLandscape = s.orient==='landscape';
+    if(wantLandscape !== (q.w>=q.h)) k0 = s.turn==='cw'?1:3;
+  }
+  return (k0 + f.rot) % 4;
+}
+function renderFrameCanvas(f,w){
+  const o = outputSize(); const h = Math.round(w*o.h/o.w); const ph = f.photo; const k = ph.small.scale;
+  const cs = f.corners.map(p=>[p[0]*k,p[1]*k]);
+  return canvasFrom(C.warpQuad(ph.small, C.rotateCorners(cs, rotationFor(f)), w, h, settings().trim));
+}
+function resetCanvases(){ frames.forEach(f=>{ f.thumb=null; f.prev=null; }); }
+
+/* ---------- detection ---------- */
+async function analysePhoto(ph){
+  const full = await decodeFile(ph.file, SRC);
+  ph.nw = full.nw; ph.nh = full.nh;
+  ph.small = { data:full.data, width:full.width, height:full.height, scale:full.scale };
+  const dets = C.detectFrames({data:full.data,width:full.width,height:full.height},{sensitivity:settings().sens,maxSide:900});
+  const up = full.nw/full.width;
+  let list = dets.map(d=>({corners:d.corners.map(p=>[p[0]*up,p[1]*up]), conf:d.confidence, notes:d.notes}));
+  if(!list.length){
+    const m = 0.06;
+    list = [{corners:[[ph.nw*m,ph.nh*m],[ph.nw*(1-m),ph.nh*m],[ph.nw*(1-m),ph.nh*(1-m)],[ph.nw*m,ph.nh*(1-m)]], conf:0, notes:['No frame found. Drag the corners.']}];
+  }
+  return list.map((d,i)=>({ id:nextId++, photo:ph, sheetIdx:i, corners:d.corners, conf:d.conf, notes:d.notes, rot:0, excluded:false, edited:false, thumb:null, prev:null }));
+}
+function insertFramesFor(ph, newFrames){
+  // replace this photo's frames, keeping the position of the first one
+  let at = frames.findIndex(f=>f.photo===ph);
+  frames = frames.filter(f=>f.photo!==ph);
+  if(at<0) at = frames.length;
+  frames.splice(at,0,...newFrames);
+}
+
+/* ---------- ingest ---------- */
+async function ingest(files){
+  const pdfs = files.filter(isPdf); let pdfErr = '';
+  if(pdfs.length){
+    files = files.filter(f=>!isPdf(f));
+    for(const pdf of pdfs){
+      notice.start('Reading '+pdf.name,'Your scan stays on this computer.');
+      try{ files.push(...await pdfToFiles(pdf,(p,n)=>notice.update('Page '+p+' of '+n,(p-1)/n,'Reading '+pdf.name))); }
+      catch(e){ pdfErr = (e&&e.message)||'Could not read the PDF.'; }
+    }
+    if(!files.length){ setStatus(pdfErr); notice.fail('Could not read the PDF',pdfErr); return; }
+  }
+  files = files.filter(f=>IMG_RE.test(f.name) || /^image\//.test(f.type||''));
+  if(!files.length){ setStatus('No supported files found. Use JPG, PNG, WebP, HEIC or PDF.'); notice.fail('No supported files found','Use JPG, PNG, WebP, HEIC or PDF.'); return; }
+  const n = files.length;
+  const fresh = files.map(f=>({id:nextId++,file:f,name:(f.webkitRelativePath?f.webkitRelativePath.split('/').pop():f.name),time:f.lastModified||0,small:null,nw:0,nh:0}));
+  fresh.sort(photoCmp);
+  document.body.classList.add('compact');
+  photos.push(...fresh);
+  notice.start('Adding '+n+' photo'+(n===1?'':'s'),'Your photos stay on this computer.');
+  let failed = 0, lastErr = '';
+  for(let i=0;i<fresh.length;i++){
+    const heic = isHeic(fresh[i].file) && !heicCache.has(fresh[i].file);
+    notice.update((heic?'Converting iPhone photo (HEIC), photo ':'Finding frames, photo ')+(i+1)+' of '+n, i/n);
+    try{
+      const nf = await analysePhoto(fresh[i]);
+      frames.push(...nf);
+    }catch(e){ failed++; lastErr = (e&&e.message)||''; photos = photos.filter(p=>p!==fresh[i]); }
+    if(i===0 || i%4===3) { refreshAll(i===0); }
+    await sleep(0);
+  }
+  const total = frames.length;
+  const msg = total+' frame'+(total===1?'':'s')+' found in '+photos.length+' photo'+(photos.length===1?'':'s')+'.';
+  setStatus(msg+(failed?' '+failed+' could not be opened.':''));
+  if(failed && !photos.length) notice.fail('Could not open the photos', lastErr||'Use JPG, PNG, WebP or HEIC.');
+  else notice.done(msg, failed?failed+' photo'+(failed===1?'':'s')+' could not be opened.':'');
+  refreshAll(true);
+}
+function photoCmp(a,b){
+  return settings().sort==='time' ? (a.time-b.time || C.naturalCompare(a.name,b.name)) : C.naturalCompare(a.name,b.name);
+}
+function sortFrames(){
+  frames.sort((a,b)=> a.photo===b.photo ? a.sheetIdx-b.sheetIdx : photoCmp(a.photo,b.photo));
+}
+
+/* ---------- strip (timeline carousel) ---------- */
+let dragIdx = -1;
+function buildStrip(){
+  const strip = $('strip'); strip.textContent='';
+  let n = 0;
+  frames.forEach((f,i)=>{
+    if(!f.thumb) f.thumb = renderFrameCanvas(f,THUMB_W);
+    const d = document.createElement('div'); d.className = 'tl'+(f.excluded?' out':''); d.draggable = true; d.dataset.i = i;
+    d.appendChild(f.thumb);
+    const nb = document.createElement('div'); nb.className='n'; nb.textContent = f.excluded ? 'out' : pad(++n, active().length); d.appendChild(nb);
+    d.tabIndex = 0; d.setAttribute('role','button'); d.setAttribute('aria-label','Frame '+(f.excluded?'left out':nb.textContent)+', '+f.photo.name+'. Press Enter to select, E to adjust corners.');
+    d.addEventListener('keydown',e=>{ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); e.stopPropagation(); if(playing) pause(); select(i,true); } else if(e.key==='e'||e.key==='E'){ openEditor(i); } });
+    d.addEventListener('click',()=>{ if(playing) pause(); select(i,true); });
+    d.addEventListener('dblclick',()=>openEditor(i));
+    d.addEventListener('dragstart',e=>{ dragIdx=i; d.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; try{e.dataTransfer.setData('text/plain',String(i));}catch(_){} });
+    d.addEventListener('dragend',()=>{ dragIdx=-1; d.classList.remove('dragging'); clearDropMarks(); });
+    d.addEventListener('dragover',e=>{
+      if(dragIdx<0) return; e.preventDefault(); clearDropMarks();
+      const r = d.getBoundingClientRect(); d.classList.add(e.clientX < r.left + r.width/2 ? 'drop-before':'drop-after');
+    });
+    d.addEventListener('drop',e=>{
+      if(dragIdx<0) return; e.preventDefault();
+      const r = d.getBoundingClientRect(); const after = e.clientX >= r.left + r.width/2;
+      let to = i + (after?1:0); const from = dragIdx; if(from<to) to--;
+      clearDropMarks(); dragIdx=-1; moveFrame(from,to);
+    });
+    strip.appendChild(d);
+  });
+  updateStrip(true);
+}
+function clearDropMarks(){ document.querySelectorAll('.tl.drop-before,.tl.drop-after').forEach(x=>x.classList.remove('drop-before','drop-after')); }
+function updateStrip(instant){
+  const els = $('strip').children;
+  for(let i=0;i<els.length;i++){
+    const d = Math.abs(i-sel);
+    els[i].classList.toggle('active', i===sel);
+    if(i===sel) els[i].setAttribute('aria-current','true'); else els[i].removeAttribute('aria-current');
+    els[i].style.opacity = i===sel ? 1 : Math.max(0.18, 1 - 0.2*d);
+  }
+  const el = els[sel]; const strip = $('strip');
+  if(el) strip.scrollTo({left: el.offsetLeft - strip.clientWidth/2 + el.offsetWidth/2, behavior: (instant||RM)?'auto':'smooth'});
+}
+function moveFrame(from,to){
+  if(from===to || from<0 || to<0 || to>=frames.length) return;
+  const [f] = frames.splice(from,1); frames.splice(to,0,f); sel = to;
+  refreshAll(true);
+}
+
+/* ---------- stage ---------- */
+function chipFor(f){
+  if(f.edited) return ['edited','Edited'];
+  if(f.conf<0.7) return ['check','Check'];
+  return ['ok','Auto'];
+}
+function drawStage(){
+  const cv = $('stage'), ctx = cv.getContext('2d');
+  const f = frames[sel];
+  if(!f){ ctx.clearRect(0,0,cv.width,cv.height); $('tagN').textContent=''; $('tagS').textContent=''; return; }
+  if(!f.prev) f.prev = renderFrameCanvas(f,PREV_W);
+  if(cv.width!==f.prev.width || cv.height!==f.prev.height){ cv.width=f.prev.width; cv.height=f.prev.height; }
+  ctx.drawImage(f.prev,0,0);
+  const act = active(); const pos = act.indexOf(f);
+  $('stage').setAttribute('aria-label','Frame '+(frames.indexOf(f)+1)+' of '+frames.length+(f.excluded?', left out':''));
+  $('tagN').textContent = f.excluded ? 'Left out' : (pad(pos+1,act.length)+' / '+pad(act.length,act.length));
+  const [cls,label] = chipFor(f);
+  const t = $('tagS'); t.className = 'tag '+cls; t.textContent = label;
+  t.title = (f.notes||[]).join(', ');
+  $('aOut').textContent = f.excluded ? 'Put back in' : 'Leave out';
+}
+function select(i,center){
+  if(!frames.length) return;
+  sel = Math.max(0,Math.min(frames.length-1,i));
+  drawStage(); updateStrip(!center);
+  if(!playing) syncAudioPos();
+}
+function refreshAll(centerInstant){
+  if(sel>=frames.length) sel = Math.max(0,frames.length-1);
+  buildStrip(); drawStage(); updateSummary();
+  if(centerInstant) updateStrip(true);
+}
+
+/* ---------- playback ---------- */
+function activeIdx(){ const r=[]; frames.forEach((f,i)=>{ if(!f.excluded) r.push(i); }); return r; }
+function setPlayIcon(){ $('icoPlay').innerHTML = playing ? '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>'; }
+function play(){
+  const act = activeIdx(); if(!act.length) return;
+  if(frames[sel].excluded) sel = act[0];
+  if(S.loop==='once' && sel===act[act.length-1]) sel = act[0];
+  playing = true; dir = 1; setPlayIcon(); drawStage(); updateStrip(false);
+  startAudio(); nextAt = performance.now() + 1000/settings().fps; schedule();
+}
+function pause(){ playing=false; clearTimeout(timer); stopAudio(); setPlayIcon(); }
+function schedule(){ clearTimeout(timer); timer = setTimeout(step, Math.max(0,nextAt-performance.now())); }
+function step(){
+  if(!playing) return;
+  const act = activeIdx(); if(!act.length){ pause(); return; }
+  let pos = act.indexOf(sel); if(pos<0) pos = 0;
+  let wrapped = false;
+  if(S.loop==='boom'){
+    pos += dir;
+    if(pos>=act.length){ dir=-1; pos=Math.max(0,act.length-2); }
+    else if(pos<0){ dir=1; pos=Math.min(1,act.length-1); wrapped=true; }
+  } else {
+    pos++;
+    if(pos>=act.length){
+      if(S.loop==='once'){ pause(); return; }
+      pos = 0; wrapped = true;
+    }
+  }
+  sel = act[pos]; drawStage(); updateStrip(false);
+  if(wrapped) restartAudio();
+  const iv = 1000/settings().fps; nextAt += iv; if(nextAt < performance.now()-iv) nextAt = performance.now()+iv;
+  schedule();
+}
+$('bPlay').onclick = ()=>{ playing ? pause() : play(); };
+$('bPrev').onclick = ()=>{ if(playing) pause(); select(sel-1,true); };
+$('bNext').onclick = ()=>{ if(playing) pause(); select(sel+1,true); };
+seg('segLoop',v=>{ S.loop=v; });
+
+/* ---------- soundtrack ---------- */
+function fmtTime(s){ s=Math.round(s); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+$('btnAudio').onclick = ()=>$('inAudio').click();
+$('inAudio').onchange = (e)=>{
+  const f = e.target.files[0]; e.target.value=''; if(!f) return;
+  if(audioUrl) URL.revokeObjectURL(audioUrl);
+  audioFile = f; audioUrl = URL.createObjectURL(f);
+  audioEl = new Audio(audioUrl); audioEl.preload='auto';
+  audioEl.onloadedmetadata = updateAudioHint;
+  $('audioChip').innerHTML = '';
+  const chip = document.createElement('span'); chip.className='chip';
+  const nm = document.createElement('span'); nm.textContent = '♫ '+f.name;
+  const x = document.createElement('button'); x.textContent='×'; x.title='Remove the soundtrack';
+  x.onclick = ()=>{ stopAudio(); audioFile=null; audioEl=null; if(audioUrl) URL.revokeObjectURL(audioUrl); audioUrl=null; $('audioChip').textContent=''; $('fadeBox').style.display='none'; $('audioHint').textContent=''; };
+  chip.append(nm,x); $('audioChip').appendChild(chip);
+  $('fadeBox').style.display='inline';
+  updateAudioHint();
+};
+function updateAudioHint(){
+  if(!audioEl) return;
+  const d = audioEl.duration; const vid = active().length / settings().fps;
+  $('audioHint').textContent = isFinite(d) ? 'Music '+fmtTime(d)+', animation '+vid.toFixed(1)+' s. The music is cut to the length of the animation.' : '';
+}
+function startAudio(){
+  if(!audioEl) return;
+  syncAudioPos();
+  const p = audioEl.play(); if(p && p.catch) p.catch(()=>{ $('audioHint').textContent='Your browser blocked the sound preview. The soundtrack is still included in the exported video.'; });
+}
+function stopAudio(){ if(audioEl){ try{ audioEl.pause(); }catch(e){} } }
+function restartAudio(){ if(audioEl){ try{ audioEl.currentTime = 0; if(playing) audioEl.play().catch(()=>{}); }catch(e){} } }
+function syncAudioPos(){
+  if(!audioEl) return;
+  const pos = Math.max(0, activeIdx().indexOf(sel));
+  try{ const t = pos / settings().fps; audioEl.currentTime = isFinite(audioEl.duration) ? Math.min(t, audioEl.duration-0.05) : t; }catch(e){}
+}
+
+/* ---------- frame actions ---------- */
+$('aEarlier').onclick = ()=>moveFrame(sel,sel-1);
+$('aLater').onclick = ()=>moveFrame(sel,sel+1);
+$('aAdjust').onclick = ()=>{ if(frames[sel]) openEditor(sel); };
+function flipFrame(f){ f.rot=(f.rot+2)%4; f.edited=true; f.thumb=null; f.prev=null; blobCache.delete(f.id); }
+$('aFlip').onclick = $('stFlip').onclick = ()=>{ const f=frames[sel]; if(!f) return; flipFrame(f); refreshAll(); };
+$('aFlipAll').onclick = ()=>{ const f=frames[sel]; if(!f) return; frames.filter(x=>x.photo===f.photo).forEach(flipFrame); refreshAll(); };
+$('edFlip').onclick = ()=>{ flipFrame(edF); drawEditorPreview(); };
+$('aRotate').onclick = ()=>{ const f=frames[sel]; if(!f) return; f.rot=(f.rot+1)%4; f.edited=true; f.thumb=null; f.prev=null; refreshAll(); };
+$('aOut').onclick = ()=>{ const f=frames[sel]; if(!f) return; f.excluded=!f.excluded; refreshAll(); };
+
+/* ---------- inputs ---------- */
+['btnFolder','btnFolder2'].forEach(id=>$(id).onclick=()=>$('inFolder').click());
+['btnFiles','btnFiles2'].forEach(id=>$(id).onclick=()=>$('inFiles').click());
+$('inFolder').onchange = (e)=>{ ingest([...e.target.files]); e.target.value=''; };
+$('inFiles').onchange = (e)=>{ ingest([...e.target.files]); e.target.value=''; };
+async function readEntries(entry,out){
+  if(entry.isFile){ await new Promise(res=>entry.file(f=>{ out.push(f); res(); },res)); }
+  else if(entry.isDirectory){
+    const reader = entry.createReader();
+    for(;;){
+      const batch = await new Promise(res=>reader.readEntries(res,()=>res([])));
+      if(!batch.length) break;
+      for(const e of batch) await readEntries(e,out);
+    }
+  }
+}
+const drop = $('drop');
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{ e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{ e.preventDefault(); drop.classList.remove('over'); }));
+async function handleDrop(e){
+  e.preventDefault();
+  const out = []; const its = e.dataTransfer.items;
+  if(its && its.length && its[0].webkitGetAsEntry){
+    const entries = [...its].map(i=>i.webkitGetAsEntry()).filter(Boolean);
+    for(const en of entries) await readEntries(en,out);
+  } else out.push(...e.dataTransfer.files);
+  ingest(out);
+}
+drop.addEventListener('drop',handleDrop);
+window.addEventListener('dragover',e=>{ if(dragIdx<0) e.preventDefault(); });
+window.addEventListener('drop',e=>{ if(dragIdx<0 && !e.defaultPrevented) { e.preventDefault(); handleDrop(e); } });
+
+let clearArmed = false;
+$('btnClear').onclick = ()=>{
+  const b = $('btnClear');
+  if(!clearArmed){ clearArmed=true; b.textContent='Click again to clear everything'; setTimeout(()=>{ clearArmed=false; b.textContent='Start again'; },3000); return; }
+  pause(); photos=[]; frames=[]; sel=0; blobCache.clear(); clearArmed=false; b.textContent='Start again';
+  document.body.classList.remove('compact'); setStatus(''); refreshAll(true);
+};
+
+/* ---------- settings events ---------- */
+function settingsChanged(){ resetCanvases(); refreshAll(true); }
+seg('segOrient',v=>{ S.orient=v; settingsChanged(); });
+seg('segRes',v=>{ S.res=+v; settingsChanged(); });
+['sAspect','sTurn','sFmt','sPrefix'].forEach(id=>$(id).addEventListener('input',settingsChanged));
+$('sTrim').addEventListener('input',()=>{ $('vTrim').textContent=(+$('sTrim').value).toFixed(1)+'%'; settingsChanged(); });
+$('sSens').addEventListener('input',()=>{ $('vSens').textContent=(+$('sSens').value).toFixed(2); });
+$('sFps').addEventListener('input',()=>{ $('vFps').textContent=$('sFps').value+' fps'; updateSummary(); updateAudioHint(); });
+$('sSort').addEventListener('change',()=>{ sortFrames(); refreshAll(true); });
+$('btnRedetect').onclick = async ()=>{
+  const todo = photos.filter(p=>!frames.some(f=>f.photo===p && f.edited));
+  if(!todo.length){ setStatus('Every photo has manual edits, so nothing was changed.'); return; }
+  setBar('bar',0);
+  for(let i=0;i<todo.length;i++){
+    setStatus('Finding frames again: '+(i+1)+' of '+todo.length);
+    try{ insertFramesFor(todo[i], await analysePhoto(todo[i])); }catch(e){}
+    setBar('bar',(i+1)/todo.length); await sleep(0);
+  }
+  setBar('bar',null); setStatus('Done. '+frames.length+' frames.'); blobCache.clear(); refreshAll(true);
+};
+
+/* ---------- summary ---------- */
+function updateSummary(){
+  const act = active(); const s = settings(); const o = outputSize();
+  const check = act.filter(f=>f.conf<0.7 && !f.edited).length;
+  $('summary').innerHTML = '<b>'+act.length+'</b> frames &middot; <b>'+(act.length/s.fps).toFixed(1)+' s</b> at '+s.fps+' fps &middot; <b>'+o.w+'&times;'+o.h+'</b>'+(check?' &middot; <b style="color:var(--yellow)">'+check+' to check</b>':'');
+  const short = act.map(f=>{ const q=C.quadSize(f.corners); return Math.min(q.w,q.h); }).sort((a,b)=>a-b);
+  if(short.length){
+    const med = short[short.length>>1];
+    $('resHint').innerHTML = 'Your crops are about <b>'+Math.round(med)+' px</b> on the short side. '+(med>=s.res?'That is enough for this quality.':'<b>This quality would enlarge them</b> with no extra detail. Try '+(med>=1440?'2K':med>=1080?'Full HD':'HD')+' for the sharpest result.');
+  } else $('resHint').textContent = '';
+  $('ffcmd').textContent = 'ffmpeg -framerate '+s.fps+' -i '+s.prefix+'%0'+Math.max(3,String(act.length||1).length)+'d.'+s.fmt+' -i music.mp3 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest stopmotion.mp4';
+  $('btnVideo').disabled = !act.length || !('VideoEncoder' in window);
+  $('btnVideo').title = ('VideoEncoder' in window) ? '' : 'Use Chrome or Edge to make the MP4 here';
+  $('btnZip').disabled = !act.length;
+}
+
+/* ---------- corner editor ---------- */
+let edF = null, edImg = null, edScale = 1, lastFocus = null;
+const SVGNS = 'http://www.w3.org/2000/svg';
+async function openEditor(i){
+  const f = frames[i]; if(!f) return;
+  if(playing) pause();
+  sel = i; edF = f; edImg = null;
+  if(!$('editor').classList.contains('open')){ lastFocus = document.activeElement; }
+  $('editor').classList.add('open'); document.body.style.overflow='hidden';
+  $('edDone').focus();
+  $('edTitle').textContent = f.photo.name;
+  const st = $('edStage'); st.width=10; st.height=10;
+  clearOverlay();
+  try{
+    const full = await decodeFile(f.photo.file, 1500);
+    if(edF!==f) return;
+    st.width=full.width; st.height=full.height;
+    st.getContext('2d').putImageData(new ImageData(full.data,full.width,full.height),0,0);
+    edImg = {data:full.data,width:full.width,height:full.height};
+    edScale = full.width / f.photo.nw;
+    buildOverlay(); drawEditorPreview();
+  }catch(e){ $('edInfo').textContent='Could not open this photo.'; }
+}
+function clearOverlay(){ const s=$('stageBox').querySelector('svg'); if(s) s.remove(); $('handles').textContent=''; }
+function buildOverlay(){
+  clearOverlay();
+  const ph = edF.photo;
+  const svg = document.createElementNS(SVGNS,'svg'); svg.style.cssText='position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+  svg.setAttribute('viewBox','0 0 1000 1000'); svg.setAttribute('preserveAspectRatio','none');
+  frames.forEach((fr,idx)=>{
+    if(fr.photo!==ph) return;
+    const pg = document.createElementNS(SVGNS,'polygon');
+    pg.dataset.id = fr.id; pg.style.pointerEvents='all'; pg.style.cursor='pointer';
+    pg.setAttribute('vector-effect','non-scaling-stroke');
+    pg.addEventListener('click',()=>{ if(fr!==edF){ openEditor(idx); } });
+    svg.appendChild(pg);
+  });
+  $('stageBox').insertBefore(svg,$('handles'));
+  const hb = $('handles');
+  for(let i=0;i<4;i++){
+    const h = document.createElement('div'); h.className='handle'; hb.appendChild(h);
+    h.tabIndex = 0; h.setAttribute('role','button'); h.setAttribute('aria-label',['Top left','Top right','Bottom right','Bottom left'][i]+' corner. Use the arrow keys to move it. Hold Shift to move faster.');
+    h.addEventListener('keydown',e=>{
+      const k = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key]; if(!k) return;
+      e.preventDefault(); e.stopPropagation();
+      const st = (e.shiftKey?0.01:0.002);
+      const p = edF.corners[i];
+      edF.corners[i] = [Math.min(ph.nw,Math.max(0,p[0]+k[0]*st*ph.nw)), Math.min(ph.nh,Math.max(0,p[1]+k[1]*st*ph.nh))];
+      edF.edited = true; edF.thumb=null; edF.prev=null; blobCache.delete(edF.id);
+      placeOverlay(); drawEditorPreview();
+    });
+    h.addEventListener('pointerdown',e=>{
+      e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add('drag');
+      const mv = (ev)=>{
+        const r = $('edStage').getBoundingClientRect();
+        const x = Math.min(1,Math.max(0,(ev.clientX-r.left)/r.width)), y = Math.min(1,Math.max(0,(ev.clientY-r.top)/r.height));
+        edF.corners[i] = [x*ph.nw, y*ph.nh]; edF.edited = true; edF.thumb=null; edF.prev=null; blobCache.delete(edF.id);
+        placeOverlay(); drawEditorPreview();
+      };
+      const up = ()=>{ h.classList.remove('drag'); h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up); };
+      h.addEventListener('pointermove',mv); h.addEventListener('pointerup',up);
+    });
+  }
+  placeOverlay();
+}
+function placeOverlay(){
+  const ph = edF.photo; const hs = $('handles').children;
+  edF.corners.forEach((p,i)=>{ if(hs[i]){ hs[i].style.left=(p[0]/ph.nw*100)+'%'; hs[i].style.top=(p[1]/ph.nh*100)+'%'; } });
+  const svg = $('stageBox').querySelector('svg'); if(!svg) return;
+  svg.querySelectorAll('polygon').forEach(pg=>{
+    const fr = frames.find(x=>String(x.id)===pg.dataset.id); if(!fr) return;
+    pg.setAttribute('points', fr.corners.map(p=>(p[0]/ph.nw*1000)+','+(p[1]/ph.nh*1000)).join(' '));
+    const cur = fr===edF;
+    pg.setAttribute('fill', cur?'rgba(255,200,61,.14)':'rgba(25,195,176,.10)');
+    pg.setAttribute('stroke', cur?'#ffc83d':'#19c3b0'); pg.setAttribute('stroke-width', cur?3:2);
+    pg.setAttribute('stroke-dasharray', cur?'':'8 6');
+  });
+}
+function drawEditorPreview(){
+  if(!edImg||!edF) return;
+  const o = outputSize(); const tw = 480, th = Math.round(480*o.h/o.w);
+  const cs = edF.corners.map(p=>[p[0]*edScale,p[1]*edScale]);
+  const out = C.warpQuad(edImg, C.rotateCorners(cs, rotationFor(edF)), tw, th, settings().trim);
+  const pc = $('prevCanvas'); pc.width=tw; pc.height=th; pc.getContext('2d').putImageData(new ImageData(out.data,tw,th),0,0);
+  const q = C.quadSize(edF.corners);
+  $('edInfo').textContent = 'Frame '+(frames.indexOf(edF)+1)+' of '+frames.length+' | '+Math.round(q.w)+' x '+Math.round(q.h)+' px'+((edF.notes&&edF.notes.length)?' | '+edF.notes.join(', '):'');
+  $('edExcl').textContent = edF.excluded?'Put back in':'Leave out';
+}
+function closeEditor(){
+  $('editor').classList.remove('open'); document.body.style.overflow='';
+  clearOverlay(); edF=null; edImg=null; refreshAll(true);
+  if(lastFocus && lastFocus.focus){ try{ lastFocus.focus(); }catch(e){} }
+}
+function stepEditor(d){ const i = frames.indexOf(edF)+d; if(frames[i]) openEditor(i); }
+$('edDone').onclick = closeEditor;
+$('edPrev').onclick = ()=>stepEditor(-1);
+$('edNext').onclick = ()=>stepEditor(1);
+$('edRot').onclick = ()=>{ edF.rot=(edF.rot+1)%4; edF.edited=true; edF.thumb=null; edF.prev=null; blobCache.delete(edF.id); drawEditorPreview(); };
+$('edExcl').onclick = ()=>{ edF.excluded=!edF.excluded; drawEditorPreview(); };
+$('edReset').onclick = async ()=>{
+  const ph = edF.photo; const at = frames.indexOf(edF);
+  try{ const nf = await analysePhoto(ph); insertFramesFor(ph,nf); blobCache.clear(); const idx = frames.findIndex(x=>x.photo===ph); openEditor(idx>=0?idx:0); }catch(e){}
+};
+$('edAdd').onclick = ()=>{
+  const ph = edF.photo; const q = C.quadSize(edF.corners);
+  const w = q.w, h = q.h; const cx = ph.nw/2, cy = ph.nh/2;
+  const sc = Math.min(1, 0.5*ph.nw/w, 0.5*ph.nh/h);
+  const hw = w*sc/2, hh = h*sc/2;
+  const nf = { id:nextId++, photo:ph, sheetIdx:99, corners:[[cx-hw,cy-hh],[cx+hw,cy-hh],[cx+hw,cy+hh],[cx-hw,cy+hh]], conf:1, notes:['Added by hand'], rot:0, excluded:false, edited:true, thumb:null, prev:null };
+  const at = frames.indexOf(edF)+1; frames.splice(at,0,nf); openEditor(at);
+};
+$('edDel').onclick = ()=>{
+  const at = frames.indexOf(edF); const ph = edF.photo;
+  blobCache.delete(edF.id); frames.splice(at,1);
+  if(!frames.length){ closeEditor(); return; }
+  openEditor(Math.min(at,frames.length-1));
+};
+window.addEventListener('resize',()=>{ if(edF) placeOverlay(); });
+
+/* ---------- keyboard ---------- */
+document.addEventListener('keydown',e=>{
+  if(e.key==='Tab' && edF){
+    const f = [...$('editor').querySelectorAll('button,[tabindex="0"]')].filter(x=>x.offsetParent!==null);
+    if(f.length){ const first=f[0], last=f[f.length-1];
+      if(e.shiftKey && document.activeElement===first){ e.preventDefault(); last.focus(); }
+      else if(!e.shiftKey && document.activeElement===last){ e.preventDefault(); first.focus(); } }
+  }
+});
+document.addEventListener('keydown',e=>{
+  if(/INPUT|SELECT|TEXTAREA/.test((e.target.tagName||''))) return;
+  if(edF){
+    if(e.key==='Escape') closeEditor();
+    else if(e.key==='ArrowLeft') stepEditor(-1);
+    else if(e.key==='ArrowRight') stepEditor(1);
+    return;
+  }
+  if(e.key===' '){ e.preventDefault(); $('bPlay').click(); }
+  else if(e.key==='ArrowLeft'){ if(playing) pause(); select(sel-1,true); }
+  else if(e.key==='ArrowRight'){ if(playing) pause(); select(sel+1,true); }
+});
+
+/* ---------- export ---------- */
+async function saveFile(name, blob){
+  if(window.lmmDesktop && window.lmmDesktop.saveFile){ const r = await window.lmmDesktop.saveFile(name, await blob.arrayBuffer()); return r; }
+  if(downloadsCap===null){
+    try{ downloadsCap = (window.claude && claude.use) ? await claude.use('downloads') : false; }catch(e){ downloadsCap = false; }
+  }
+  if(downloadsCap) return downloadsCap.save({filename:name,data:blob});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+function frameSig(f,o,s){ return JSON.stringify([o.w,o.h,s.fmt,s.trim,s.turn,s.orient,f.rot,f.photo.id,f.corners.map(p=>p.map(v=>Math.round(v)))]); }
+async function renderFrameBlob(full, f, o, fmt, trim){
+  let cs = f.corners.map(p=>[p[0]*full.scale,p[1]*full.scale]);
+  let src = {data:full.data,width:full.width,height:full.height};
+  const q = C.quadSize(cs); const k = rotationFor(f);
+  const ratio = Math.max(q.w,q.h)/Math.max(o.w,o.h); const fl = Math.floor(ratio);
+  if(fl>=2){
+    const ds = C.downscale(src, Math.max(src.width,src.height)/fl);
+    cs = cs.map(p=>[p[0]*ds.scale,p[1]*ds.scale]); src = {data:ds.data,width:ds.width,height:ds.height};
+  }
+  return toBlob(canvasFrom(C.warpQuad(src, C.rotateCorners(cs,k), o.w, o.h, trim)), fmt);
+}
+async function buildFrames(){
+  const act = active(); const s = settings(); const o = outputSize();
+  const need = act.filter(f=>{ const c = blobCache.get(f.id); return !c || c.sig!==frameSig(f,o,s); });
+  const byPhoto = new Map();
+  need.forEach(f=>{ if(!byPhoto.has(f.photo)) byPhoto.set(f.photo,[]); byPhoto.get(f.photo).push(f); });
+  let done = 0; setBar('bar2',0);
+  for(const [ph,list] of byPhoto){
+    const full = await decodeFile(ph.file, MAXDEC);
+    for(const f of list){
+      $('status2').textContent = 'Rendering frame '+(done+1)+' of '+need.length+' ('+o.w+'x'+o.h+')';
+      blobCache.set(f.id,{sig:frameSig(f,o,s), blob:await renderFrameBlob(full,f,o,s.fmt,s.trim)});
+      setBar('bar2',(++done)/need.length); await sleep(0);
+    }
+  }
+  return act.map(f=>blobCache.get(f.id).blob);
+}
+$('btnZip').onclick = async ()=>{
+  if(!active().length) return;
+  $('btnZip').disabled = true; $('btnVideo').disabled = true; if(playing) pause();
+  try{
+    const s = settings();
+    const blobs = await buildFrames();
+    $('status2').textContent = 'Packing the zip...';
+    const files = [];
+    for(let i=0;i<blobs.length;i++) files.push({name:s.prefix+pad(i+1,blobs.length)+'.'+s.fmt, data:new Uint8Array(await blobs[i].arrayBuffer())});
+    const zip = new Blob(C.zipParts(files),{type:'application/zip'});
+    setBar('bar2',null);
+    await saveFile('frames_'+s.fps+'fps.zip', zip);
+    $('status2').textContent = 'Zip ready: '+blobs.length+' numbered frames.';
+  }catch(e){ setBar('bar2',null); $('status2').textContent = (e&&e.code==='declined')?'Save cancelled.':'Export failed: '+((e&&e.message)||e); }
+  updateSummary();
+};
+async function decodeAudio(file, fade, maxSeconds){
+  const buf = await file.arrayBuffer();
+  const ctx = new OfflineAudioContext(2,1,48000);
+  const ab = await ctx.decodeAudioData(buf);
+  const sr = ab.sampleRate, ch = Math.min(2, ab.numberOfChannels);
+  const n = Math.min(ab.length, Math.round(maxSeconds*sr));
+  const planes = []; for(let c=0;c<ch;c++) planes.push(ab.getChannelData(c).slice(0,n));
+  if(fade){ const fn = Math.min(n, sr); for(let c=0;c<ch;c++) for(let i=0;i<fn;i++) planes[c][n-fn+i] *= 1 - i/fn; }
+  return {sr,ch,n,planes};
+}
+async function pickCodec(w,h,fps,bitrate){
+  for(const codec of ['avc1.640033','avc1.640032','avc1.64002A','avc1.4d0034','avc1.4d002A','avc1.42002A']){
+    try{ const r = await VideoEncoder.isConfigSupported({codec,width:w,height:h,bitrate,framerate:fps}); if(r.supported) return codec; }catch(e){}
+  }
+  return null;
+}
+$('btnVideo').onclick = async ()=>{
+  const act = active(); if(!act.length) return;
+  if(!('VideoEncoder' in window) || !window.Mp4Muxer){ $('status2').textContent='This browser cannot make an MP4 here. Download the frames and use your video editor, or open this in Chrome or Edge.'; return; }
+  $('btnVideo').disabled = true; $('btnZip').disabled = true; if(playing) pause();
+  try{
+    const s = settings(); const o = outputSize();
+    const W = o.w - (o.w%2), H = o.h - (o.h%2);
+    const blobs = await buildFrames();
+    const bitrate = Math.round(Math.min(40e6, Math.max(6e6, W*H*s.fps*0.45)));
+    const codec = await pickCodec(W,H,s.fps,bitrate);
+    if(!codec) throw new Error('No H.264 encoder for '+W+'x'+H+'. Try a lower quality.');
+    const dur = blobs.length / s.fps;
+    let audio = null;
+    if(audioFile){ $('status2').textContent='Reading the soundtrack...'; audio = await decodeAudio(audioFile, $('fade').checked, dur); }
+    let aCodec = 'aac';
+    if(audio){
+      let ok = false;
+      try{ ok = (await AudioEncoder.isConfigSupported({codec:'mp4a.40.2',sampleRate:audio.sr,numberOfChannels:audio.ch,bitrate:192000})).supported; }catch(e){}
+      if(!ok) aCodec = 'opus';
+    }
+    const {Muxer, ArrayBufferTarget} = Mp4Muxer;
+    const target = new ArrayBufferTarget();
+    const muxer = new Muxer({target, video:{codec:'avc',width:W,height:H}, audio: audio?{codec:aCodec,sampleRate:audio.sr,numberOfChannels:audio.ch}:undefined, fastStart:'in-memory'});
+    let encErr = null;
+    const venc = new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m), error:e=>{encErr=e;}});
+    venc.configure({codec,width:W,height:H,bitrate,framerate:s.fps});
+    const us = 1e6/s.fps; setBar('bar2',0);
+    for(let i=0;i<blobs.length;i++){
+      if(encErr) throw encErr;
+      $('status2').textContent = 'Encoding video: frame '+(i+1)+' of '+blobs.length;
+      const bmp = await createImageBitmap(blobs[i]);
+      const vf = new VideoFrame(bmp,{timestamp:Math.round(i*us),duration:Math.round(us)});
+      venc.encode(vf,{keyFrame:i%Math.max(1,s.fps)===0}); vf.close(); bmp.close();
+      while(venc.encodeQueueSize>6) await sleep(4);
+      setBar('bar2',(i+1)/blobs.length);
+    }
+    await venc.flush(); venc.close();
+    if(audio){
+      $('status2').textContent = 'Encoding the soundtrack...';
+      const aenc = new AudioEncoder({output:(c,m)=>muxer.addAudioChunk(c,m), error:e=>{encErr=e;}});
+      aenc.configure(aCodec==='aac' ? {codec:'mp4a.40.2',sampleRate:audio.sr,numberOfChannels:audio.ch,bitrate:192000} : {codec:'opus',sampleRate:audio.sr,numberOfChannels:audio.ch,bitrate:160000});
+      const CH = 4096;
+      for(let pos=0;pos<audio.n;pos+=CH){
+        const len = Math.min(CH,audio.n-pos); const data = new Float32Array(len*audio.ch);
+        for(let c=0;c<audio.ch;c++) data.set(audio.planes[c].subarray(pos,pos+len), c*len);
+        const ad = new AudioData({format:'f32-planar',sampleRate:audio.sr,numberOfFrames:len,numberOfChannels:audio.ch,timestamp:Math.round(pos/audio.sr*1e6),data});
+        aenc.encode(ad); ad.close();
+        while(aenc.encodeQueueSize>20) await sleep(2);
+      }
+      await aenc.flush(); aenc.close();
+    }
+    if(encErr) throw encErr;
+    muxer.finalize(); setBar('bar2',null);
+    await saveFile('stopmotion_'+s.fps+'fps_'+W+'x'+H+'.mp4', new Blob([target.buffer],{type:'video/mp4'}));
+    $('status2').textContent = 'Video ready: '+blobs.length+' frames, '+dur.toFixed(1)+' s'+(audio?' with music'+(aCodec==='opus'?' (Opus audio. If your editor shows no sound, add the music there instead)':''):'')+'.';
+  }catch(e){ setBar('bar2',null); $('status2').textContent = (e&&e.code==='declined')?'Save cancelled.':'Video export failed: '+((e&&e.message)||e); }
+  updateSummary();
+};
+
+
+refreshAll(true);
+/*__PREP__*/
+})();
