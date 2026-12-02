@@ -30,6 +30,9 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 720, minHeight: 560,
     backgroundColor: '#1a1411', title: 'Lara\'s Mixed Media', autoHideMenuBar: true,
+    // No system title bar: the page draws its own drag strip; Windows draws only the minimise/maximise/close buttons at top right.
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#1a1411', symbolColor: '#f6f0e2', height: 36 },
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.loadURL('lmm://app/index.html');

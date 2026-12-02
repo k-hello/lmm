@@ -34,6 +34,10 @@
   .wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:var(--s4) clamp(12px,3vw,24px) 0}
   button{font:inherit;color:inherit;cursor:pointer}
   /* header */
+  .dtbar{display:none}
+  html.desktop{padding-top:36px}
+  html.desktop body{min-height:calc(100vh - 36px)}
+  html.desktop .dtbar{display:flex;align-items:center;position:fixed;top:0;left:0;right:0;height:36px;padding:0 14px;background:#1a1411;color:var(--muted);font-size:12px;-webkit-app-region:drag;z-index:50}
   header{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 0 20px}
   .logo{width:46px;height:46px;flex:none}
   .brand{display:flex;flex-direction:column;line-height:1.05}
@@ -328,6 +332,7 @@
 
 
 <div class="wrap" id="app">
+  <div class="dtbar" aria-hidden="true">{{NAME}}</div>
   <header>
     <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="6" width="42" height="36" rx="9" fill="#f6f0e2"/><rect x="9" y="12" width="30" height="24" rx="5" fill="#1a1411"/><path d="M8 33 C16 20 26 16 40 14" stroke="#19c3b0" stroke-width="6" stroke-linecap="round" fill="none"/><circle cx="34" cy="31" r="4" fill="#ffc83d"/></svg>
     <div class="brand"><b>{{NAME}}</b><span>{{TAGLINE}}</span></div>

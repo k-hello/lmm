@@ -2,6 +2,7 @@
 (function(){
   const d = window.lmmDesktop;
   if(!d) return;
+  document.documentElement.classList.add('desktop');
   const foot = document.getElementById('appfoot'), btn = document.getElementById('updBtn'),
         txt = document.getElementById('updTxt'), ver = document.getElementById('updVer'),
         auto = document.getElementById('autoUpd');
