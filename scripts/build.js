@@ -15,12 +15,10 @@ const tokens = (s) => s
   .replace(/\{\{REPO\}\}/g, brand.githubRepo).replace(/\{\{INSTALLER\}\}/g, brand.installerFile);
 
 if (mode === 'site') {
-  // GitHub Pages: landing page at /, browser version of the app at /app/
+  // GitHub Pages: landing page only
   const o = path.join(root, 'dist', 'site');
-  fs.rmSync(o, { recursive: true, force: true }); fs.mkdirSync(path.join(o, 'app'), { recursive: true });
+  fs.rmSync(o, { recursive: true, force: true }); fs.mkdirSync(o, { recursive: true });
   fs.writeFileSync(path.join(o, 'index.html'), tokens(rd('site/index.html')));
-  require('child_process').execFileSync(process.execPath, [__filename, 'web'], { stdio: 'inherit' });
-  fs.copyFileSync(path.join(root, 'dist', 'web', 'index.html'), path.join(o, 'app', 'index.html'));
   fs.writeFileSync(path.join(o, '.nojekyll'), '');
   console.log('site built ->', path.relative(root, o));
   process.exit(0);

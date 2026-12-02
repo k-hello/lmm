@@ -1,8 +1,8 @@
-name: Pages (landing page + browser version)
+name: Pages (landing page)
 on:
   push:
     branches: [main]
-    paths: ['site/**', 'src/**', 'scripts/**', 'brand.json', '.github/workflows/pages.yml']
+    paths: ['site/**', 'scripts/**', 'brand.json', '.github/workflows/pages.yml']
   workflow_dispatch:
 permissions:
   contents: read

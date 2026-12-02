@@ -1,11 +1,11 @@
 # Lara's Mixed Media - Frame Cropper Animation
 
-Windows app (Electron) and browser version. Powered by digni.to.
+Windows app (Electron). Powered by digni.to.
 
 ## Folders
 - `src/` the app (HTML, CSS, JS). `src/desktop.js` is the update footer, desktop only.
 - `electron/` the desktop shell (window, saving, updates).
-- `site/` the landing page for GitHub Pages.
+- `site/` the landing page for GitHub Pages (no browser version is published).
 - `scripts/build.js` builds `web`, `desktop` or `site` into `dist/`.
 - `brand.json` name, tagline and links in one place. Branding is not final: change it here only.
 
