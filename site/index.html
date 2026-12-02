@@ -40,7 +40,9 @@
   .print{margin:0;background:#f6f0e2;padding:6px;border-radius:4px;box-shadow:0 18px 28px rgba(0,0,0,.45);width:88%}
   .print img{display:block;width:100%;height:auto;border-radius:2px}
   .p1{transform:rotate(-3deg) translateX(-4%);position:relative;z-index:1}
-  .p2{transform:rotate(2.5deg) translateX(6%);margin-top:-14px;width:72%}
+  .pair{display:flex;gap:10px;width:92%;margin-top:-12px;align-items:flex-start}
+  .p2{transform:rotate(2.5deg);width:56%;margin-top:6px}
+  .p3{transform:rotate(-2deg);width:42%}
   .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:18px}
   .step h2{font:800 24px/1.1 var(--display);margin:14px 0 8px}
   .step p{margin:0;color:var(--muted)}
@@ -78,7 +80,8 @@
       </div>
       <div class="card art">
         <figure class="print p1"><img src="img/frame-81.jpg" width="1000" height="605" alt="A video frame printed on paper and painted over, number 81 pencilled in the margin, lying on a green cutting mat"></figure>
-        <figure class="print p2"><img src="img/frame-painted.jpg" width="700" height="453" alt="Close-up of a printed frame painted over in purple, green and yellow with white lettering"></figure>
+        <div class="pair"><figure class="print p2"><img src="img/frame-painted.jpg" width="700" height="453" alt="Close-up of a printed frame painted over in purple, green and yellow with white lettering"></figure>
+        <figure class="print p3"><img src="img/frame-plant.jpg" width="700" height="760" alt="A printed frame of a trailing plant and a hand-painted sign in red, blue and yellow"></figure></div>
       </div>
     </section>
 
