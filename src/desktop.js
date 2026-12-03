@@ -14,6 +14,12 @@
   const later = (ms, fn) => { clearTimeout(timer); timer = setTimeout(fn, ms); };
   idle();
 
+  // Feedback: opens a prefilled GitHub issue form in the default browser (becomes a "user request" on the repo).
+  const REPO = '{{REPO}}';
+  const issue = (tpl) => window.open('https://github.com/'+REPO+'/issues/new?template='+tpl+'&version='+encodeURIComponent('v'+d.version), '_blank');
+  document.getElementById('fbBug').addEventListener('click', ()=>issue('bug.yml'));
+  document.getElementById('fbIdea').addEventListener('click', ()=>issue('idea.yml'));
+
   d.getSettings().then(s => { auto.checked = !!s.autoUpdate; });
   auto.addEventListener('change', () => d.setAutoUpdate(auto.checked));
 

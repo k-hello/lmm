@@ -1,0 +1,21 @@
+name: Report a bug
+description: Something does not work as expected
+title: "Bug: "
+labels: ["bug", "user request"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what did you get instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Filled in automatically when you come from the app.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else? (a screenshot helps)

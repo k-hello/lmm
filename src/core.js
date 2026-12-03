@@ -461,10 +461,12 @@
 
   /* ---------- warp: sample quad from src into outW x outH (bilinear) ---------- */
   // inset: fraction trimmed from every edge (0..0.1)
-  function warpQuad(src, corners, outW, outH, inset) {
-    inset = inset || 0;
+  function warpQuad(src, corners, outW, outH, inset, fill) {
+    // inset > 0 trims toward the centre; inset < 0 reaches outside the frame (paper edges, pen notes).
+    // Anything beyond the photo is filled with paper colour.
+    inset = inset || 0; fill = fill || [239, 233, 218];
     let c = corners;
-    if (inset > 0) {
+    if (inset) {
       const mid = [(c[0][0] + c[1][0] + c[2][0] + c[3][0]) / 4, (c[0][1] + c[1][1] + c[2][1] + c[3][1]) / 4];
       // shrink each edge inward along its own axes: interpolate corners toward the opposite ones
       const lerp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
@@ -484,6 +486,8 @@
         const u = (x + 0.5) / outW;
         const wgt = g * u + hh * v + 1;
         const sx = (a * u + b * v + cc) / wgt - 0.5, sy = (d * u + e * v + f) / wgt - 0.5;
+        const o0 = (y * outW + x) * 4;
+        if (sx < -0.5 || sy < -0.5 || sx > sw - 0.5 || sy > sh - 0.5) { out[o0] = fill[0]; out[o0 + 1] = fill[1]; out[o0 + 2] = fill[2]; out[o0 + 3] = 255; continue; }
         let x0 = Math.floor(sx), y0 = Math.floor(sy);
         const fx = sx - x0, fy = sy - y0;
         let x1 = x0 + 1, y1 = y0 + 1;

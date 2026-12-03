@@ -240,6 +240,37 @@ function sortFrames(){
   frames.sort((a,b)=> a.photo===b.photo ? a.sheetIdx-b.sheetIdx : photoCmp(a.photo,b.photo));
 }
 
+/* ---------- knobs (round controls that drive a hidden range input) ---------- */
+function makeKnob(el, input, o){
+  const min=+input.min, max=+input.max, step=+input.step||1, def=+input.value, bi = min<0;
+  const P=(r,deg)=>{ const a=deg*Math.PI/180; return [42+r*Math.sin(a), 42-r*Math.cos(a)]; };
+  const arc=(r,a0,a1)=>{ if(Math.abs(a1-a0)<0.5) return ''; const [x0,y0]=P(r,a0),[x1,y1]=P(r,a1); return 'M'+x0+' '+y0+' A'+r+' '+r+' 0 '+(Math.abs(a1-a0)>180?1:0)+' '+(a1>a0?1:0)+' '+x1+' '+y1; };
+  const ang = v=> -135 + 270*(v-min)/(max-min);
+  function draw(){
+    const v=+input.value, th=ang(v), z = bi ? ang(0) : -135;
+    const ticks = [-135,-90,-45,0,45,90,135].map(d=>{ const [a,b]=P(34,d),[c,e]=P(38,d); return '<path d="M'+a+' '+b+'L'+c+' '+e+'" stroke="#f6f0e2" stroke-opacity=".35" stroke-width="2" stroke-linecap="round"/>'; }).join('');
+    const col = bi && v<0 ? '#ff4fa3' : '#19c3b0';
+    const [px,py]=P(21,th), [qx,qy]=P(8,th);
+    el.innerHTML = '<svg viewBox="0 0 84 84" width="84" height="84" aria-hidden="true">'+ticks+
+      '<path d="'+arc(30,-135,135)+'" stroke="#0b1a18" stroke-width="7" fill="none" stroke-linecap="round"/>'+
+      '<path d="'+arc(30,Math.min(z,th),Math.max(z,th))+'" stroke="'+col+'" stroke-width="7" fill="none" stroke-linecap="round"/>'+
+      '<circle cx="42" cy="42" r="22" fill="#f6f0e2" stroke="#1a1411" stroke-width="2.6"/>'+
+      '<path d="M'+qx+' '+qy+'L'+px+' '+py+'" stroke="#1a1411" stroke-width="4" stroke-linecap="round"/>'+
+      '<circle cx="'+px+'" cy="'+py+'" r="3.5" fill="#ff7a45" stroke="#1a1411" stroke-width="1.6"/></svg>';
+    el.setAttribute('aria-valuenow',v);
+  }
+  function set(v){ v=Math.min(max,Math.max(min,Math.round(v/step)*step)); v=+v.toFixed(3); if(v===+input.value) return; input.value=v; input.dispatchEvent(new Event('input',{bubbles:true})); draw(); }
+  el.setAttribute('role','slider'); el.tabIndex=0; el.setAttribute('aria-label',o.label); el.setAttribute('aria-valuemin',min); el.setAttribute('aria-valuemax',max);
+  el.addEventListener('pointerdown',e=>{ e.preventDefault(); el.setPointerCapture(e.pointerId); el.focus();
+    const mv=ev=>{ const r=el.getBoundingClientRect(); let d=Math.atan2(ev.clientX-(r.left+r.width/2), -(ev.clientY-(r.top+r.height/2)))*180/Math.PI; d=Math.max(-135,Math.min(135,d)); set(min+(d+135)/270*(max-min)); };
+    mv(e); el.addEventListener('pointermove',mv); const up=()=>{ el.removeEventListener('pointermove',mv); el.removeEventListener('pointerup',up); }; el.addEventListener('pointerup',up); });
+  el.addEventListener('wheel',e=>{ e.preventDefault(); set(+input.value+(e.deltaY<0?1:-1)*step*(e.shiftKey?5:1)); },{passive:false});
+  el.addEventListener('keydown',e=>{ const k=e.key; const d={ArrowRight:1,ArrowUp:1,ArrowLeft:-1,ArrowDown:-1}[k];
+    if(d){ e.preventDefault(); set(+input.value+d*step*(e.shiftKey?5:1)); } else if(k==='Home'){ e.preventDefault(); set(min); } else if(k==='End'){ e.preventDefault(); set(max); } });
+  el.addEventListener('dblclick',()=>set(def)); // double-click: back to the default
+  draw();
+}
+
 /* ---------- undo / redo (Ctrl+Z, Ctrl+Y) ---------- */
 const undoStack = [], redoStack = [];
 const selSet = new Set();
@@ -488,8 +519,11 @@ $('btnClear').onclick = ()=>{
 function settingsChanged(){ resetCanvases(); refreshAll(true); }
 seg('segOrient',v=>{ S.orient=v; settingsChanged(); });
 ['sAspect','sTurn','sFmt','sPrefix'].forEach(id=>$(id).addEventListener('input',settingsChanged));
-$('sTrim').addEventListener('input',()=>{ $('vTrim').textContent=(+$('sTrim').value).toFixed(1)+'%'; settingsChanged(); });
+$('sTrim').addEventListener('input',()=>{ const v=+$('sTrim').value; $('vTrim').textContent = v===0 ? 'none' : Math.abs(v).toFixed(1)+'% '+(v>0?'in':'out'); settingsChanged(); });
 $('sSens').addEventListener('input',()=>{ $('vSens').textContent=(+$('sSens').value).toFixed(2); });
+makeKnob($('kTrim'),$('sTrim'),{label:'Trim the edges. Turn right to cut into the frame, left to show beyond it. Double-click to reset.'});
+makeKnob($('kFps'),$('sFps'),{label:'Playback speed in frames per second'});
+makeKnob($('kSens'),$('sSens'),{label:'Edge detection sensitivity'});
 $('sFps').addEventListener('input',()=>{ $('vFps').textContent=$('sFps').value+' fps'; updateSummary(); updateAudioHint(); });
 $('sSort').addEventListener('change',()=>{ sortFrames(); refreshAll(true); });
 $('btnRedetect').onclick = async ()=>{

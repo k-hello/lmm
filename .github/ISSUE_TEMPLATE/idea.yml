@@ -1,0 +1,17 @@
+name: Suggest an idea
+description: Something that would make the app better
+title: "Idea: "
+labels: ["enhancement", "user request"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to be able to do?
+      description: Describe what you are trying to achieve, not only the feature.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Filled in automatically when you come from the app.
