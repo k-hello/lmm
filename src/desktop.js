@@ -49,7 +49,7 @@
   d.onUpdate((e) => {
     clearTimeout(timer);
     if(e.state === 'checking') set('checking', 'Checking...', true);
-    else if(e.state === 'none'){ set('none', 'Up to date', true); later(1800, idle); }
+    else if(e.state === 'none'){ set('none', 'Up to date', true); later(4500, idle); }
     else if(e.state === 'available'){ readyVer = e.version || ''; set('downloading', 'Downloading update...', true); }
     else if(e.state === 'downloading') set('downloading', 'Downloading update ' + Math.round(e.percent || 0) + '%', true);
     else if(e.state === 'ready'){ set('ready', 'Update ready, restart to enjoy!', false); }

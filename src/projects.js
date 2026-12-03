@@ -288,7 +288,7 @@ function renderStrip(){
     info.append(w,z);
     c.append(th,row,info); strip.appendChild(c);
   }
-  $('projSize').textContent = 'Projects use '+fmtMB(total).replace('<0.1 MB','0.1 MB');
+  $('projSize').textContent = ''; $('projSize').parentNode.title = 'Projects use '+fmtMB(total).replace('<0.1 MB','0.1 MB');
 }
 
 /* ---------- start: resume the last project ---------- */
