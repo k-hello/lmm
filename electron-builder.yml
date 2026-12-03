@@ -15,6 +15,11 @@ win:
     - target: nsis
       arch: [x64]
   icon: build/icon.png
+fileAssociations:
+  - ext: lmm
+    name: Lara's Mixed Media project
+    description: Lara's Mixed Media project
+    role: Editor
 nsis:
   oneClick: true
   perMachine: false

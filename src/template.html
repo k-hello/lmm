@@ -369,6 +369,21 @@
   .pmini:hover,.pmini:focus-visible{border-color:var(--yellow);color:var(--yellow)} .pmini.armed{width:auto;border-radius:99px;padding:0 8px;font-size:12px;border-color:var(--terra);color:var(--terra)}
   .pmini svg{width:16px;height:16px}
   .pinfo{display:flex;justify-content:space-between;gap:6px;font-size:11.5px;color:var(--muted);padding:0 4px}
+  /* project file buttons, read-only bar, Settings view */
+  .phead{flex-wrap:wrap;align-items:center} .phead .psize{margin-right:auto} .phead .btn.sm{min-height:34px;padding:4px 14px;font-size:13px}
+  .robar{max-width:1180px;margin:0 auto 14px;padding:10px 16px;border:2px solid var(--terra);border-radius:16px;background:var(--card);font-size:14px;color:var(--cream)}
+  .robar[hidden]{display:none}
+  #settings{display:none} body[data-view="settings"] #settings{display:block}
+  .setgrid{display:grid;gap:18px;max-width:860px;margin:0 auto}
+  .setrow{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line)}
+  .setrow:first-of-type{border-top:0;padding-top:0}
+  .settxt{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 320px}
+  .setpath{display:block;background:#0f0b09;border:1px solid var(--line);border-radius:10px;padding:6px 10px;overflow-wrap:anywhere;user-select:text}
+  .setbtns{display:flex;gap:8px;flex-wrap:wrap}
+  .setconfirm{border:2px solid var(--yellow);border-radius:16px;padding:12px 16px;margin:4px 0 12px;background:var(--card2)} .setconfirm p{margin:0 0 10px}
+  .setmsg{margin:12px 0 0;padding:10px 14px;border-radius:12px;background:var(--card2);border:1px solid var(--line);font-size:14px} .setmsg[hidden]{display:none}
+  .setmsg[data-kind=ok]{border-color:var(--olive)} .setmsg[data-kind=err]{border-color:var(--terra)}
+  html.desktop .webonly{display:none}
   .pnew{align-items:center;justify-content:center;border-style:dashed;color:var(--cream);font:800 14px var(--display);cursor:pointer;min-height:112px}
   .pnew:hover,.pnew:focus-visible{border-color:var(--yellow);color:var(--yellow)}
   body:not([data-view="asm"]) #addmore{display:none!important}
@@ -492,6 +507,8 @@
 
 <main class="appmain" id="appmain">
 <div class="wrap" id="app">
+  <div class="robar" id="roBar" role="status" hidden></div>
+
   <section id="home" aria-label="Tools">
     <div class="hub" role="group" aria-label="Tools">
       <div class="deco a-ph1 tape" aria-hidden="true" style="--r:2.9deg;--cp:polygon(2.0px 0.2px,10.5% 0.6px,14.3% 5.5px,16.6% 0.5px,25.7% 1.4px,33.9% 0.4px,40.8% 5.7px,48.2% 3.5px,48.1% 3.5px,54.6% 1.3px,67.3% 0.8px,72.4% 3.2px,80.9% 3.4px,88.9% 0.6px,94.2% 1.1px,calc(100% - 0.5px) 3.6px,calc(100% - 1.5px) 51.4%,calc(100% - 2.7px) calc(100% - 3.9px),65.6% calc(100% - 1.4px),35.7% calc(100% - 2.4px),3.5px calc(100% - 1.2px),2.6px 66.4%,0.9px 30.6%)"><span class="paper"><img src="img/deco-4.jpg" alt="" loading="lazy" decoding="async"></span></div>
@@ -510,7 +527,10 @@
       <div class="deco a-ph4 tape" aria-hidden="true" style="--r:-1.5deg;--cp:polygon(3.1px 0.4px,51.9% 2.1px,calc(100% - 4.4px) 1.9px,calc(100% - 1.5px) 36.0%,calc(100% - 1.9px) 64.1%,calc(100% - 0.7px) calc(100% - 4.1px),63.9% calc(100% - 2.4px),37.7% calc(100% - 1.6px),2.5px calc(100% - 4.2px),1.8px 46.1%)"><span class="paper"><img src="img/deco-7.jpg" alt="" loading="lazy" decoding="async"></span></div>
     </div>
     <section id="projects" class="projects" aria-label="Projects">
-      <div class="phead"><h3>Projects</h3><span id="projSize" class="psize" aria-live="polite"></span></div>
+      <div class="phead"><h3>Projects</h3><span id="projSize" class="psize" aria-live="polite"></span>
+        <button type="button" class="btn sm ghost" id="projOpen">Open project file</button>
+        <button type="button" class="btn sm ghost" id="projCopy" title="Save a copy of this project as a .lmm file">Save a copy</button>
+        <input type="file" id="inLmm" accept=".lmm" hidden aria-label="Choose a project file"></div>
       <div class="pstrip" id="projStrip" role="list"></div>
     </section>
   </section>
@@ -522,6 +542,31 @@
     <button class="step" data-view="paint">Paint <small>preview</small></button>
     <button class="step" data-view="asm">Assemble</button>
   </nav>
+
+  <section id="settings" aria-label="Settings">
+    <div class="setgrid">
+      <div class="card" id="setFolders" hidden>
+        <h3><span class="dot"></span>Where your files go</h3>
+        <div class="setrow">
+          <div class="settxt"><b id="setProjLbl">Projects folder</b><code class="setpath" id="setProjPath" aria-labelledby="setProjLbl"></code><span class="small" id="setProjInfo"></span></div>
+          <div class="setbtns"><button type="button" class="btn sm" id="setProjChoose">Choose folder</button><button type="button" class="btn sm ghost" id="setProjDefault" hidden>Use the default</button></div>
+        </div>
+        <div class="setconfirm" id="setConfirm" role="alertdialog" aria-labelledby="setConfirmText" hidden>
+          <p id="setConfirmText"></p>
+          <div class="setbtns"><button type="button" class="btn sm cta" id="setGo">Copy and switch</button><button type="button" class="btn sm ghost" id="setNo">Cancel</button></div>
+        </div>
+        <div class="setrow">
+          <div class="settxt"><b id="setExpLbl">Exports folder</b><code class="setpath" id="setExpPath" aria-labelledby="setExpLbl"></code><span class="small" id="setExpInfo"></span></div>
+          <div class="setbtns"><button type="button" class="btn sm" id="setExpChoose">Choose folder</button><button type="button" class="btn sm ghost" id="setExpDefault" hidden>Use the default</button></div>
+        </div>
+        <p class="setmsg" id="setMsg" role="status" hidden></p>
+      </div>
+      <div class="card">
+        <h3><span class="dot"></span>Your projects</h3>
+        <p class="small" style="margin:0">Projects save themselves as you work. To keep a backup, or to move a project to another computer, use <b>Save a copy</b> on the home screen; it makes a single .lmm file. <span class="webonly">On this web version your projects are kept inside this browser, so clearing the site data in your browser removes them. Save a copy of anything you want to keep.</span></p>
+      </div>
+    </div>
+  </section>
 
   <section id="prep" aria-label="Prepare printable sheets">
     <div class="studio-grid">
@@ -803,6 +848,7 @@
 
 <footer id="appfoot" hidden>
   <a class="powered ft" href="{{POWERED_URL}}" target="_blank" rel="noopener noreferrer" aria-label="Powered by {{POWERED_BY}} (opens in a new tab)">powered by <b>{{POWERED_BY}}</b></a>
+  <button type="button" class="fbbtn gear" id="setBtn" data-goto="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.400 15a1.650 1.650 0 00.330 1.820l.060.060a2 2 0 11-2.830 2.830l-.060-.060a1.650 1.650 0 00-1.820-.330 1.650 1.650 0 00-1 1.510V21a2 2 0 11-4 0v-.090A1.650 1.650 0 009 19.400a1.650 1.650 0 00-1.820.330l-.060.060a2 2 0 11-2.830-2.830l.060-.060A1.650 1.650 0 004.600 15a1.650 1.650 0 00-1.510-1H3a2 2 0 110-4h.090A1.650 1.650 0 004.600 9a1.650 1.650 0 00-.330-1.820l-.060-.060a2 2 0 112.830-2.830l.060.060A1.650 1.650 0 009 4.600a1.650 1.650 0 001-1.510V3a2 2 0 114 0v.090a1.650 1.650 0 001 1.510 1.650 1.650 0 001.820-.330l.060-.060a2 2 0 112.830 2.830l-.060.060A1.650 1.650 0 0019.400 9a1.650 1.650 0 001.510 1H21a2 2 0 110 4h-.090a1.650 1.650 0 00-1.510 1z"/></svg></button>
   <button type="button" class="fbbtn" id="fbBug" title="Report a bug"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="8" height="11" rx="4"/><path d="M12 8V5M9 5l1.5 1.5M15 5l-1.5 1.5M4 12h4M16 12h4M5 18l3-2M19 18l-3-2M5 6l3 3M19 6l-3 3"/></svg><span>Report a bug</span></button>
   <button type="button" class="fbbtn" id="fbIdea" title="Suggest an idea"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 00-4 10.500c.7.700 1 1.500 1 2.500h6c0-1 .3-1.800 1-2.500A6 6 0 0012 3z"/></svg><span>Suggest an idea</span></button>
   <label class="autoupd"><input type="checkbox" id="autoUpd"><span class="sw" aria-hidden="true"></span><span>Update automatically</span></label>

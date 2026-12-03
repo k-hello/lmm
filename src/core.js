@@ -529,11 +529,62 @@
     return parts.concat(central, [end]);
   }
 
+  /* ---------- strict ZIP reader (for project files that come from outside) ----------
+     Reads stored and deflate entries only. opts: { maxEntries, maxEntryBytes, maxTotalBytes, allow(name) -> bool }.
+     Throws Error with e.code 'bad' (not a valid file), 'unsafe' (a name that is not allowed), 'big' (over a size limit). Returns Map name -> Uint8Array. */
+  async function unzip(bytes, opts) {
+    const o = Object.assign({ maxEntries: 6000, maxEntryBytes: 200 * 1024 * 1024, maxTotalBytes: 1.5 * 1024 * 1024 * 1024, allow: () => true }, opts || {});
+    const fail = (code, msg) => { const e = new Error(msg); e.code = code; return e; };
+    if (!(bytes instanceof Uint8Array)) bytes = new Uint8Array(bytes);
+    const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), n = bytes.length;
+    let eocd = -1;
+    for (let i = n - 22; i >= Math.max(0, n - 22 - 65535); i--) { if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; } }
+    if (eocd < 0) throw fail('bad', 'no end record');
+    const disk = dv.getUint16(eocd + 4, true), cdDisk = dv.getUint16(eocd + 6, true), count = dv.getUint16(eocd + 10, true), cdSize = dv.getUint32(eocd + 12, true), cdOff = dv.getUint32(eocd + 16, true);
+    if (disk !== 0 || cdDisk !== 0 || dv.getUint16(eocd + 8, true) !== count) throw fail('bad', 'split archive');
+    if (count === 0xFFFF || cdSize === 0xFFFFFFFF || cdOff === 0xFFFFFFFF) throw fail('big', 'zip64');
+    if (count > o.maxEntries) throw fail('big', 'too many entries');
+    if (cdOff + cdSize > eocd) throw fail('bad', 'bad directory');
+    const dec = new TextDecoder('utf-8', { fatal: true }), out = new Map();
+    let p = cdOff, total = 0;
+    for (let k = 0; k < count; k++) {
+      if (p + 46 > cdOff + cdSize || dv.getUint32(p, true) !== 0x02014b50) throw fail('bad', 'bad directory entry');
+      const flags = dv.getUint16(p + 8, true), method = dv.getUint16(p + 10, true), crc = dv.getUint32(p + 16, true), csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
+      const nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
+      if (p + 46 + nl + el + cl > cdOff + cdSize) throw fail('bad', 'bad directory entry');
+      let name; try { name = dec.decode(bytes.subarray(p + 46, p + 46 + nl)); } catch (e) { throw fail('unsafe', 'bad name'); }
+      p += 46 + nl + el + cl;
+      if (!o.allow(name)) throw fail('unsafe', 'unexpected entry ' + name);
+      if (out.has(name)) throw fail('unsafe', 'duplicate entry');
+      if (flags & 1) throw fail('bad', 'encrypted');
+      if (method !== 0 && method !== 8) throw fail('bad', 'unsupported method');
+      if (usize > o.maxEntryBytes) throw fail('big', 'entry too big');
+      total += usize; if (total > o.maxTotalBytes) throw fail('big', 'total too big');
+      if (lo + 30 > n || dv.getUint32(lo, true) !== 0x04034b50) throw fail('bad', 'bad local header');
+      const lnl = dv.getUint16(lo + 26, true), lel = dv.getUint16(lo + 28, true), ds = lo + 30 + lnl + lel;
+      if (lnl !== nl || dec.decode(bytes.subarray(lo + 30, lo + 30 + lnl)) !== name) throw fail('bad', 'name mismatch');
+      if (ds + csize > cdOff || ds + csize > n) throw fail('bad', 'entry outside file');
+      const raw = bytes.subarray(ds, ds + csize);
+      let data;
+      if (method === 0) { if (csize !== usize) throw fail('bad', 'size mismatch'); data = raw; }
+      else {
+        const parts = []; let got = 0;
+        const rd = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+        for (;;) { const r = await rd.read(); if (r.done) break; got += r.value.length; if (got > usize) { try { await rd.cancel(); } catch (e) {} throw fail('big', 'inflates beyond its size'); } parts.push(r.value); }
+        if (got !== usize) throw fail('bad', 'size mismatch');
+        data = new Uint8Array(got); let q = 0; for (const c of parts) { data.set(c, q); q += c.length; }
+      }
+      if (crc32(data) !== crc) throw fail('bad', 'checksum mismatch');
+      out.set(name, data);
+    }
+    return out;
+  }
+
   /* ---------- natural sort ---------- */
   function naturalCompare(a, b) {
     return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
   }
 
-  const api = { downscale, estimatePaper, detectFrame, detectFrames, quadSize, rotateCorners, squareToQuad, warpQuad, zipParts, crc32, naturalCompare, orderCorners, polyArea };
+  const api = { downscale, estimatePaper, detectFrame, detectFrames, quadSize, rotateCorners, squareToQuad, warpQuad, zipParts, unzip, crc32, naturalCompare, orderCorners, polyArea };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.FrameCore = api;
 })(typeof self !== 'undefined' ? self : this);

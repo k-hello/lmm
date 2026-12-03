@@ -4,6 +4,12 @@
    set in desktop.js); the web build keeps the same files as keys "<id>/<file>" in IndexedDB. */
 PRJ = (function(){
 const DEBOUNCE = 800, MAXNAME = 40, LAST_KEY = 'lmm.lastProject';
+/* Project file format. schemaVersion 1 = projects saved before versions existed (marked v:1 only); 2 = adds schemaVersion.
+   To change the format: raise SCHEMA and add MIGRATE[<old version>] that returns the project in the next version's shape.
+   Older projects are copied to a backup first (see loadProject); newer ones than this app understands open read-only. */
+const SCHEMA = 2;
+const MIGRATE = { 1: (j)=>Object.assign({}, j, { schemaVersion:2 }) };
+const verOf = (j)=>{ const v = (j && j.schemaVersion!==undefined) ? j.schemaVersion : (j ? j.v : undefined); return Number.isInteger(v) && v>=1 ? v : null; };
 
 /* ---------- name generator: two pronounceable pseudo-words ---------- */
 const ONSET = ['b','d','f','g','k','l','m','n','p','r','s','t','v','z','br','dr','pl','tr','gl','fl','st','qu','sh','ch','cl','gr','pr','kr'];
@@ -41,8 +47,8 @@ const takenNames = ()=>new Set(list.map(p=>p.name));
 let dbp = null;
 function idb(){
   return dbp || (dbp = new Promise((res,rej)=>{
-    const r = indexedDB.open('lmm-projects',1);
-    r.onupgradeneeded = ()=>r.result.createObjectStore('files');
+    const r = indexedDB.open('lmm-projects',2);
+    r.onupgradeneeded = ()=>{ const db = r.result; if(!db.objectStoreNames.contains('files')) db.createObjectStore('files'); if(!db.objectStoreNames.contains('backups')) db.createObjectStore('backups'); };
     r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error);
   }));
 }
@@ -78,6 +84,14 @@ const webStore = {
     await done(tx);
   },
   async remove(id){ const db = await idb(), tx = db.transaction('files','readwrite'); tx.objectStore('files').delete(range(id)); await done(tx); },
+  // A full copy under "<id>-<timestamp>/<file>" in a separate store; never listed as a project, never removed.
+  async backup(id){
+    const db = await idb(), tag = id+'-'+new Date().toISOString().replace(/[:.]/g,'-');
+    const src = await reqp(db.transaction('files').objectStore('files').getAll(range(id))), keys = await reqp(db.transaction('files').objectStore('files').getAllKeys(range(id)));
+    const tx = db.transaction('backups','readwrite'), st = tx.objectStore('backups');
+    keys.forEach((k,i)=>st.put(src[i], tag+'/'+String(k).slice(id.length+1)));
+    await done(tx); return { ok:true, path:tag };
+  },
 };
 const store = ()=>window.lmmProjectsBackend || webStore;
 
@@ -85,7 +99,7 @@ const store = ()=>window.lmmProjectsBackend || webStore;
 let list = [];                 // [{id,name,createdAt,updatedAt,bytes}] newest first
 const thumbs = new Map();      // id -> {at, url}
 let cur = null;                // current project record {id,name,createdAt,sig,files:Set}
-let timer = 0, chain = Promise.resolve(), loading = false, bootDone = false;
+let timer = 0, chain = Promise.resolve(), loading = false, bootDone = false, saveFailed = false;
 const DEFAULTS = captureSettings();
 const uid = ()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const SEGS = [['segOrient','orient'],['segRes','res'],['segLoop','loop']];
@@ -131,6 +145,7 @@ async function thumbBlob(){
   return toBlob(c,'jpg');
 }
 async function saveOnce(force){
+  if(loading || (cur && cur.readOnly)) return; // half-loaded state or a project from a newer version: never write over it
   const snap = snapshot();
   let rec = cur;
   if(!rec && !snap.frames.length) return;
@@ -144,17 +159,18 @@ async function saveOnce(force){
   }
   const tb = await thumbBlob(); if(tb){ files['thumb.jpg'] = tb; keep.push('thumb.jpg'); }
   const now = Date.now();
-  const json = JSON.stringify(Object.assign({ v:1, id:rec.id, name:rec.name, createdAt:rec.createdAt, updatedAt:now }, snap));
+  const json = JSON.stringify(Object.assign({ v:1, schemaVersion:SCHEMA, id:rec.id, name:rec.name, createdAt:rec.createdAt, updatedAt:now }, snap));
   await store().write(rec.id, json, files, keep);
   rec.files = new Set(snap.photos.map(p=>p.file)); rec.sig = sig;
   await refreshList();
 }
-function save(force){ chain = chain.then(()=>saveOnce(force)).catch(e=>{ console.warn('autosave failed', e); }); return chain; }
+function save(force){ chain = chain.then(()=>saveOnce(force)).then(()=>{ saveFailed = false; }, e=>{ saveFailed = true; console.warn('autosave failed', e); }); return chain; }
 function touch(){
   if(loading || !bootDone) return;
   clearTimeout(timer); timer = setTimeout(()=>save(false), DEBOUNCE);
 }
-function flush(){ clearTimeout(timer); return save(false); }
+// Saves whatever is pending and waits for any save already running. Resolves true when everything is on disk, false when saving failed.
+async function flush(){ clearTimeout(timer); await save(false); return !saveFailed; }
 window.__lmmFlush = flush;
 window.__lmmHasWork = ()=>false; // everything is autosaved, nothing to warn about
 addEventListener('pagehide',flush);
@@ -171,10 +187,20 @@ function clearState(){
 async function loadProject(id){
   loading = true;
   try{
-    const blob = await store().read(id,'project.json'); if(!blob) throw new Error('missing');
-    const j = JSON.parse(await blob.text());
-    if(!j || j.v!==1) throw new Error('unknown version');
-    clearState(); applySettings(j.settings);
+    const blob = await store().read(id,'project.json'); if(!blob) throw new Error('The project files could not be found');
+    let j = JSON.parse(await blob.text());
+    const ver = verOf(j); if(ver===null) throw new Error('This project file is damaged');
+    let ro = ver > SCHEMA, roWhy = ro ? 'newer' : '';
+    if(ver < SCHEMA){
+      // Older format: keep a complete copy first, then migrate step by step and save the result. Nothing old is deleted.
+      try{ await store().backup(id); }catch(e){ ro = true; roWhy = 'backup'; }
+      if(!ro){
+        for(let v = ver; v < SCHEMA; v++) j = MIGRATE[v](j);
+        try{ await store().write(id, JSON.stringify(j), {}, null); }catch(e){}
+      }
+    }
+    if(!Array.isArray(j.photos) || !Array.isArray(j.frames)) throw new Error(ro ? 'This project was made with a newer version of the app that this version cannot read. Update the app to open it' : 'This project file is damaged');
+    clearState(); applySettings(ro ? sanitizeSettings(j.settings) : j.settings);
     notice.start('Opening '+j.name,'Your project stays on this computer.');
     const byId = new Map(), files = new Set();
     for(let i=0;i<j.photos.length;i++){
@@ -191,17 +217,138 @@ async function loadProject(id){
     frames = j.frames.filter(f=>byId.has(f.p)).map(f=>({ id:nextId++, photo:byId.get(f.p), sheetIdx:f.i, corners:f.c, auto:f.a, conf:f.k, notes:f.n||[], rot:f.r||0, excluded:!!f.x, edited:!!f.e, thumb:null, prev:null }));
     sel = Math.max(0,Math.min(j.sel|0,frames.length-1));
     if(frames.length) document.body.classList.add('compact');
-    cur = { id:j.id, name:j.name, createdAt:j.createdAt, sig:'', files };
+    cur = { id:j.id, name:j.name, createdAt:j.createdAt, sig:'', files, readOnly:ro };
     refreshAll(true);
     cur.sig = sigOf(snapshot());
     remember(j.id);
-    notice.done(frames.length+' frame'+(frames.length===1?'':'s')+' in '+j.name+'.');
+    if(ro) notice.fail('This project is read-only', roWhy==='newer'
+      ? 'It was made with a newer version of the app. You can look at it, but changes will not be saved. Update the app to edit it.'
+      : 'The app could not make a safety copy before updating it, so changes will not be saved. Free some space on the disk and open it again.');
+    else notice.done(frames.length+' frame'+(frames.length===1?'':'s')+' in '+j.name+'.');
   }catch(e){
-    notice.fail('Could not open this project', (e&&e.message)||'');
+    notice.fail('Could not open this project', (e&&e.message) ? e.message+'. Your files have not been changed.' : 'Your files have not been changed.');
     cur = null;
   }finally{ loading = false; }
   renderStrip();
 }
+
+/* ---------- project files (.lmm): a zip with project.json, thumb.jpg and the photos ---------- */
+const LMM_LIMITS = { maxEntries:6000, maxEntryBytes:200*1024*1024, maxTotalBytes:1024*1024*1024 };
+const LMM_NAME = /^(project\.json|thumb\.jpg|p\d{1,9}\.jpg)$/;
+const lmmError = (msg)=>{ const e = new Error(msg); e.plain = true; return e; };
+const isNum = (v)=>typeof v==='number' && isFinite(v);
+const isQuad = (q)=>Array.isArray(q) && q.length===4 && q.every(p=>Array.isArray(p) && p.length===2 && isNum(p[0]) && isNum(p[1]) && Math.abs(p[0])<1e6 && Math.abs(p[1])<1e6);
+function sanitizeSettings(o){
+  const out = {}; if(!o || typeof o!=='object') return out;
+  const seg = (id,k)=>{ const v = String(o[k]); if([...$(id).children].some(b=>b.dataset.v===v)) out[k] = k==='res' && v!=='auto' ? +v : v; };
+  seg('segOrient','orient'); seg('segRes','res'); seg('segLoop','loop');
+  const sel = (id,k)=>{ if(typeof o[k]==='string' && [...$(id).options].some(x=>x.value===o[k])) out[k] = o[k]; };
+  sel('sAspect','aspect'); sel('sTurn','turn'); sel('sFmt','fmt'); sel('sSort','sort');
+  const num = (k,lo,hi)=>{ if(isNum(o[k]) && o[k]>=lo && o[k]<=hi) out[k] = o[k]; };
+  num('trim',-12,12); num('sens',0.1,0.9); num('fps',1,25);
+  if(typeof o.prefix==='string' && o.prefix.length<=64 && !/[\\/:*?"<>|\u0000-\u001f]/.test(o.prefix)) out.prefix = o.prefix;
+  for(const k of ['rin','rout']) if(o[k]===null || (Number.isInteger(o[k]) && o[k]>=0 && o[k]<100000)) out[k] = o[k];
+  return out;
+}
+// Checks a project file's contents. Returns the cleaned project.json object, or throws a plain-English error.
+function checkProjectFile(files){
+  const bad = ()=>lmmError('This file is not a project from Lara\'s Mixed Media, or it is damaged. Nothing was changed.');
+  const jb = files.get('project.json'); if(!jb) throw bad();
+  let j; try{ j = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(jb)); }catch(e){ throw bad(); }
+  if(!j || typeof j!=='object' || Array.isArray(j) || typeof j.name!=='string') throw bad();
+  const ver = verOf(j); if(ver===null) throw bad();
+  const jpeg = (b)=>b.length>3 && b[0]===0xFF && b[1]===0xD8 && b[2]===0xFF;
+  for(const [n,b] of files) if(n!=='project.json' && !jpeg(b)) throw bad();
+  if(ver > SCHEMA) return j; // a newer app's project: kept as it is and opened read-only
+  if(!Array.isArray(j.photos) || !Array.isArray(j.frames) || j.photos.length>5000 || j.frames.length>20000) throw bad();
+  const ids = new Set();
+  for(const p of j.photos){
+    if(!p || !Number.isInteger(p.id) || p.id<0 || ids.has(p.id) || typeof p.file!=='string' || !/^p\d{1,9}\.jpg$/.test(p.file) || !files.has(p.file)) throw bad();
+    if(p.name!==undefined && (typeof p.name!=='string' || p.name.length>300)) throw bad();
+    if(p.time!==undefined && !isNum(p.time)) throw bad();
+    if(!isNum(p.nw) || !isNum(p.nh) || p.nw<1 || p.nh<1 || p.nw>100000 || p.nh>100000) throw bad();
+    ids.add(p.id);
+  }
+  for(const f of j.frames){
+    if(!f || !ids.has(f.p) || !isQuad(f.c) || (f.a!==undefined && !isQuad(f.a)) || (f.n!==undefined && (!Array.isArray(f.n) || f.n.length>200))) throw bad();
+    if(f.r!==undefined && !Number.isInteger(f.r)) throw bad();
+    if(f.i!==undefined && f.i!==null && !isNum(f.i)) throw bad();
+    if(f.k!==undefined && !isNum(f.k)) throw bad();
+  }
+  j.settings = sanitizeSettings(j.settings);
+  return j;
+}
+const fileSafeName = (n)=>(String(n||'Project').replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/^[.\s]+|[.\s]+$/g,'').slice(0,60) || 'Project');
+async function buildProjectFile(id){
+  if(!(await flush())) throw lmmError('Your latest changes could not be saved yet, so the copy would be missing them. Check that there is free space on the disk and try again.');
+  const jb = await store().read(id,'project.json'); if(!jb) throw lmmError('The project could not be found. Nothing was saved.');
+  const j = JSON.parse(await jb.text());
+  const names = new Set(['thumb.jpg']); (Array.isArray(j.photos)?j.photos:[]).forEach(p=>{ if(p && typeof p.file==='string' && LMM_NAME.test(p.file)) names.add(p.file); });
+  const parts = [{ name:'project.json', data:new Uint8Array(await jb.arrayBuffer()) }];
+  for(const n of names){ const b = await store().read(id,n); if(b) parts.push({ name:n, data:new Uint8Array(await b.arrayBuffer()) }); }
+  return { name:fileSafeName(j.name)+'.lmm', blob:new Blob(C.zipParts(parts),{type:'application/octet-stream'}) };
+}
+async function saveCopy(){
+  if(!cur){ notice.fail('Nothing to save yet','Open a project or add some photos first.'); return; }
+  try{
+    notice.start('Saving a copy','Putting your project into one file...');
+    const f = await buildProjectFile(cur.id);
+    if(f.blob.size > 1024*1024*1024) throw lmmError('This project is bigger than 1 GB, which is too big for one project file. Remove some photos and try again.');
+    const d = window.lmmDesktop;
+    if(d && d.saveCopy){
+      const r = await d.saveCopy(f.name, await f.blob.arrayBuffer());
+      if(r && r.error) throw lmmError(r.error);
+      if(!r || !r.saved){ notice.hide(); return; }
+      notice.done('Copy saved', r.path||'');
+    }else{
+      await saveFile(f.name, f.blob);
+      notice.done('Copy saved', 'Look for '+f.name+' in your downloads.');
+    }
+  }catch(e){ notice.fail('Could not save a copy', e && e.plain ? e.message : 'Check that there is enough free space and try again. Your project is not affected.'); }
+}
+// Opens a .lmm: checks everything, stores it as a new project (never over an existing one), then opens it.
+async function importProjectFile(name, data){
+  await bootP;
+  try{
+    notice.start('Opening '+String(name||'project file'),'Checking the file...');
+    if(!/\.lmm$/i.test(String(name||''))) throw lmmError('This is not a project file. Project files end in .lmm.');
+    const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+    if(bytes.length > LMM_LIMITS.maxTotalBytes) throw lmmError('This project file is bigger than 1 GB, which is more than the app can open.');
+    let files;
+    try{ files = await C.unzip(bytes, Object.assign({ allow:(n)=>LMM_NAME.test(n) }, LMM_LIMITS)); }
+    catch(e){
+      if(e && e.code==='big') throw lmmError('This project file is too big to open safely. Nothing was changed.');
+      throw lmmError('This file is not a project from Lara\'s Mixed Media, or it is damaged. Nothing was changed.');
+    }
+    const j = checkProjectFile(files);
+    await flush();
+    const id = uid(); j.id = id; j.updatedAt = Date.now(); if(!isNum(j.createdAt)) j.createdAt = j.updatedAt;
+    const taken = takenNames(); let nm = j.name.trim().slice(0,MAXNAME) || genName(taken), base = nm, k = 2;
+    while(taken.has(nm)){ const suf = ' ('+(k++)+')'; nm = base.slice(0,MAXNAME-suf.length)+suf; }
+    j.name = nm;
+    const blobs = {}; const keep = [];
+    for(const [n,b] of files){ if(n==='project.json') continue; blobs[n] = new Blob([b],{type:'image/jpeg'}); keep.push(n); }
+    await store().write(id, JSON.stringify(j), blobs, keep);
+    await refreshList();
+    await loadProject(id); setView('asm');
+  }catch(e){ notice.fail('Could not open the project file', e && e.plain ? e.message : 'Check that there is enough free space and try again. Your other projects are not affected.'); }
+}
+window.__lmmOpenFile = (f)=>{ if(f && f.error) notice.fail('Could not open the project file', f.error); else if(f) return importProjectFile(f.name, f.data); };
+async function openProjectFile(){
+  const d = window.lmmDesktop;
+  if(d && d.openProjectDialog){ const f = await d.openProjectDialog(); if(f) window.__lmmOpenFile(f); return; }
+  $('inLmm').value = ''; $('inLmm').click();
+}
+$('projOpen').onclick = ()=>openProjectFile();
+$('projCopy').onclick = ()=>saveCopy();
+$('inLmm').onchange = async ()=>{ const f = $('inLmm').files[0]; if(!f) return; try{ const buf = new Uint8Array(await f.arrayBuffer()); $('inLmm').value = ''; await importProjectFile(f.name, buf); }catch(e){} };
+// The projects folder was changed in Settings: everything has been copied; reload from the new folder (and keep the open project open).
+window.__lmmProjectsMoved = async (map)=>{
+  const want = cur ? ((map && map[cur.id]) || cur.id) : null;
+  loading = true; try{ cur = null; clearState(); }finally{ loading = false; }
+  remember(want); await refreshList();
+  if(want && list.some(p=>p.id===want)) await loadProject(want); else renderStrip();
+};
 
 /* ---------- actions ---------- */
 async function openProject(id){
@@ -289,11 +436,16 @@ function renderStrip(){
     c.append(th,row,info); strip.appendChild(c);
   }
   $('projSize').textContent = ''; $('projSize').parentNode.title = 'Projects use '+fmtMB(total).replace('<0.1 MB','0.1 MB');
+  $('projCopy').disabled = !cur;
+  const ro = $('roBar'); ro.hidden = !(cur && cur.readOnly);
+  if(cur && cur.readOnly) ro.textContent = 'Read-only: "'+cur.name+'" was made with a newer version of the app (or could not be safely copied before updating), so changes are not saved. Use Save a copy to keep what you see.';
 }
 
 /* ---------- start: resume the last project ---------- */
-(async function boot(){
+let bootP = null;
+bootP = (async function boot(){
   await refreshList();
+  try{ const st = store().status && await store().status(); if(st && st.fallback) notice.fail('Your projects folder could not be found','Showing the default folder instead, so your other projects may look missing. Reconnect the drive, or choose another folder in Settings.'); }catch(e){}
   let id = null; try{ id = localStorage.getItem(LAST_KEY); }catch(e){}
   if(!list.some(p=>p.id===id)) id = list[0] && list[0].id;
   if(id && !frames.length) await loadProject(id);
