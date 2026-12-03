@@ -410,8 +410,23 @@ document.addEventListener('keydown',e=>{
   if(e.key!=='Escape') return;
   if(dragCancel){ e.preventDefault(); e.stopImmediatePropagation(); const c = dragCancel; dragCancel = null; c(); return; }
   if(dragIdx>=0){ dragIdx=-1; clearDropMarks(); return; }
-  if(!edF && selSet.size){ selSet.clear(); selAnchor = null; paintSel(); }
+  if(!edF && selSet.size){ selSet.clear(); selAnchor = null; paintSel(); return; }
+  escHome(e);
 },true);
+// Esc goes back to the home view from any tool view, but only when nothing else wants the key: not while typing, with a dialog, menu
+// or the corner editor open, during an export, or when it just cleared a selection (handled above).
+function escHome(e){
+  if(e.repeat || e.isComposing || e.defaultPrevented || edF || document.body.dataset.view==='home') return;
+  const t = e.target, tag = (t && t.tagName) || '';
+  if(/INPUT|SELECT|TEXTAREA/.test(tag) || (t && t.isContentEditable)) return;
+  const tp = $('trimPanel'); if(tp && !tp.hidden && !document.querySelector('.askov,.modal.open')){ openTrim(false); return; } // Esc closes the trim panel first
+  if(document.querySelector('.askov,.modal.open,details.menu[open],details.help[open],[aria-expanded="true"]')) return;
+  const sc = $('setConfirm'); if(sc && !sc.hidden) return;
+  const ce = $('btnCancelExp'); if(ce && !ce.hidden) return;
+  if(importBusyNow()) return;
+  setView('home');
+}
+function importBusyNow(){ const b = $('toastCancel'); return !!(b && !b.hidden); }
 
 /* ---------- strip (timeline carousel) ---------- */
 let dragIdx = -1;

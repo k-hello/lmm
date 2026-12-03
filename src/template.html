@@ -230,11 +230,12 @@
   .autoupd:hover{color:#fff}
   /* modals */
   .modal{position:fixed;inset:0;background:rgba(10,8,6,.94);display:none;z-index:50;padding:16px;overflow:auto}
+  .modal>.ed{padding:clamp(6px,2vh,18px) 0}
   .modal.open{display:block}
   .ed{max-width:1180px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:16px}
   @media(max-width:900px){.ed{grid-template-columns:1fr}}
   #stageBox{position:relative;background:#000;border-radius:16px;overflow:hidden;touch-action:none;user-select:none;width:fit-content;max-width:100%;margin:0 auto}
-  #edStage{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 100px)}
+  #edStage{display:block;width:auto;height:auto;max-width:100%;max-height:calc(100vh - 136px)}
   .handle{position:absolute;width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;border:3px solid var(--yellow);background:rgba(255,200,61,.3);cursor:grab;touch-action:none}
   .handle.drag{cursor:grabbing;background:rgba(255,200,61,.65)}
   #prevCanvas{width:100%;height:auto;background:#000;border-radius:12px;display:block}
@@ -490,6 +491,20 @@
   .pcard.pnew{min-height:0;width:auto;flex:none;align-self:center;padding:9px 16px;border-radius:12px;font-size:13px}
   .fbbtn,.autoupd{transition:transform .15s,color .15s,border-color .15s}
   .fbbtn:hover{transform:translateY(-1px)}
+  /* hover micro-animations: a small lift and a soft shadow; none of it under reduced motion */
+  .btn,.ib,.ico,.step,.pmini,.pcard,.fbbtn,.autoupd,.updbtn{transition-property:transform,box-shadow,color,border-color,background-color,opacity,filter;transition-duration:.16s;transition-timing-function:ease}
+  @media (hover:hover){
+    .btn:not(:disabled):hover,.ib:not(:disabled):hover,.ico:not(:disabled):hover,button.step:hover,.fbbtn:hover{transform:translateY(-1px);box-shadow:0 3px 9px rgba(0,0,0,.38)}
+    .pcard:not(.pnew):hover{transform:translateY(-2px);box-shadow:0 8px 18px rgba(0,0,0,.42);border-color:var(--teal)}
+    .pcard.cur:not(.pnew):hover{border-color:var(--yellow)}
+    .pcard.pnew:hover{transform:translateY(-1px);box-shadow:0 3px 9px rgba(0,0,0,.38)}
+    .pmini:hover,.autoupd:hover,.updbtn:hover{transform:translateY(-1px)}
+    .btn:not(:disabled):active,.ib:not(:disabled):active,.ico:not(:disabled):active,.fbbtn:active,.pcard:not(.pnew):active{transform:none;box-shadow:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .btn,.ib,.ico,.step,.pmini,.pcard,.fbbtn,.autoupd,.updbtn{transition:none}
+    .btn:hover,.ib:hover,.ico:hover,button.step:hover,.fbbtn:hover,.pcard:hover,.pmini:hover,.autoupd:hover,.updbtn:hover{transform:none!important;box-shadow:none!important}
+  }
 </style>
 </head>
 <body data-view="home" data-out="photos">
