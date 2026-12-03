@@ -8,6 +8,7 @@ const IMG_RE = /\.(jpe?g|png|webp|bmp|gif|avif|heic|heif)$/i;
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const S = { orient:'landscape', res:'auto', loop:'loop' };
 let photos = [], frames = [], sel = 0, nextId = 1;
+let PRJ = null; // projects.js (autosave); set at the end of this file
 window.__lmmHasWork = ()=>frames.length>0;
 let playing = false, dir = 1, rev = false, timer = null, nextAt = 0;
 let audioFile = null, audioEl = null, audioUrl = null;
@@ -259,6 +260,7 @@ function makeKnob(el, input, o){
       '<circle cx="'+px+'" cy="'+py+'" r="3.5" fill="#ff7a45" stroke="#1a1411" stroke-width="1.6"/></svg>';
     el.setAttribute('aria-valuenow',v);
   }
+  input.addEventListener('input',draw); // keeps the knob in step when the value is set from code (restoring a project)
   function set(v){ v=Math.min(max,Math.max(min,Math.round(v/step)*step)); v=+v.toFixed(3); if(v===+input.value) return; input.value=v; input.dispatchEvent(new Event('input',{bubbles:true})); draw(); }
   el.setAttribute('role','slider'); el.tabIndex=0; el.setAttribute('aria-label',o.label); el.setAttribute('aria-valuemin',min); el.setAttribute('aria-valuemax',max);
   el.addEventListener('pointerdown',e=>{ e.preventDefault(); el.setPointerCapture(e.pointerId); el.focus();
@@ -392,6 +394,7 @@ function select(i,center){
   if(!playing) syncAudioPos();
 }
 function refreshAll(centerInstant){
+  if(PRJ) PRJ.touch();
   if(sel>=frames.length) sel = Math.max(0,frames.length-1);
   buildStrip(); drawStage(); updateSummary();
   if(centerInstant) updateStrip(true);
@@ -602,6 +605,7 @@ $('btnRedetect').onclick = async ()=>{
 
 /* ---------- summary ---------- */
 function updateSummary(){
+  if(PRJ) PRJ.touch();
   const act = active(); const s = settings(); const o = outputSize();
   const check = act.filter(f=>f.conf<0.7 && !f.edited).length;
   $('vRes').textContent = S.res==='auto' ? s.res+'p auto' : s.res+'p';
@@ -707,6 +711,7 @@ function placeOverlay(){
 }
 function drawEditorPreview(){
   if(!edImg||!edF) return;
+  if(PRJ) PRJ.touch();
   const o = outputSize(); const tw = 480, th = Math.round(480*o.h/o.w);
   const cs = edF.corners.map(p=>[p[0]*edScale,p[1]*edScale]);
   const out = C.warpQuad(edImg, C.rotateCorners(cs, rotationFor(edF)), tw, th, settings().trim);
@@ -918,4 +923,5 @@ $('btnVideo').onclick = async ()=>{
 
 refreshAll(true);
 /*__PREP__*/
+/*__PROJECTS__*/
 })();

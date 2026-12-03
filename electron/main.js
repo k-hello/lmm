@@ -39,7 +39,25 @@ function createWindow() {
   // Links open in the default browser, never inside the app.
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('lmm://app/')) { e.preventDefault(); if (/^https:\/\//i.test(url)) shell.openExternal(url); } });
+  // Autosave on close: ask the page to save first (at most a few seconds), then really close.
+  win.on('close', (e) => {
+    if (flushed) return;
+    e.preventDefault();
+    if (closing) return;
+    closing = true;
+    flushRenderer().then(() => { flushed = true; if (win && !win.isDestroyed()) win.close(); });
+  });
   win.on('closed', () => { win = null; });
+}
+let flushed = false, closing = false;
+function flushRenderer() {
+  return new Promise((resolve) => {
+    if (!win || win.isDestroyed()) return resolve();
+    const t = setTimeout(finish, 4000);
+    function finish() { clearTimeout(t); ipcMain.removeListener('lmm:flushed', finish); resolve(); }
+    ipcMain.once('lmm:flushed', finish);
+    win.webContents.send('lmm:flush');
+  });
 }
 
 /* ---------- updates ---------- */
@@ -83,18 +101,53 @@ ipcMain.on('lmm:version', (e) => { e.returnValue = app.getVersion(); });
 ipcMain.handle('lmm:get-settings', () => readSettings());
 ipcMain.handle('lmm:set-auto-update', (_e, on) => writeSettings({ autoUpdate: !!on }));
 ipcMain.handle('lmm:check', () => checkForUpdates());
-ipcMain.handle('lmm:restart', async (_e, hasWork) => {
-  if (hasWork) {
-    const r = await dialog.showMessageBox(win, {
-      type: 'question', buttons: ['Not now', 'Restart anyway'], defaultId: 0, cancelId: 0,
-      title: 'Restart to update',
-      message: 'Restart now?',
-      detail: 'Your frames only live in memory. Export them first if you want to keep them. The update also installs the next time you close the app.',
-    });
-    if (r.response !== 1) return false;
-  }
+ipcMain.handle('lmm:restart', async () => {
+  await flushRenderer(); // projects are autosaved; make sure the latest change is on disk, then restart without a warning
+  flushed = true;
   if (autoUpdater) autoUpdater.quitAndInstall(); else app.quit();
   return true;
+});
+
+/* ---------- projects: <userData>/projects/<id>/{project.json, thumb.jpg, p<N>.jpg} ---------- */
+const projRoot = () => path.join(app.getPath('userData'), 'projects');
+const okId = (s) => /^[a-z0-9]{6,40}$/.test(s);
+const okName = (s) => /^[A-Za-z0-9_.-]{1,64}$/.test(s) && s !== '.' && s !== '..';
+const projDir = (id) => { if (!okId(id)) throw new Error('bad project id'); return path.join(projRoot(), id); };
+const fromApp = (e) => !e.senderFrame || /^lmm:\/\/app\//.test(e.senderFrame.url);
+async function writeAtomic(file, data) { const tmp = file + '.tmp'; await fs.promises.writeFile(tmp, data); await fs.promises.rename(tmp, file); }
+ipcMain.handle('lmm:proj-list', async (e) => {
+  if (!fromApp(e)) return [];
+  const out = [];
+  let ids = []; try { ids = await fs.promises.readdir(projRoot()); } catch (err) { return out; }
+  for (const id of ids) {
+    if (!okId(id)) continue;
+    try {
+      const dir = projDir(id); const json = await fs.promises.readFile(path.join(dir, 'project.json'), 'utf8');
+      let bytes = 0; for (const n of await fs.promises.readdir(dir)) { try { bytes += (await fs.promises.stat(path.join(dir, n))).size; } catch (err) {} }
+      out.push({ id, json, bytes });
+    } catch (err) {}
+  }
+  return out;
+});
+ipcMain.handle('lmm:proj-read', async (e, id, name) => {
+  if (!fromApp(e) || !okName(name)) return null;
+  try { return await fs.promises.readFile(path.join(projDir(id), name)); } catch (err) { return null; }
+});
+ipcMain.handle('lmm:proj-write', async (e, id, json, files, keep) => {
+  if (!fromApp(e)) return false;
+  const dir = projDir(id); await fs.promises.mkdir(dir, { recursive: true });
+  for (const f of (files || [])) { if (!okName(f.name) || f.name === 'project.json') continue; await writeAtomic(path.join(dir, f.name), Buffer.from(f.data)); }
+  if (Array.isArray(keep)) { // drop images that are no longer part of the project
+    const ok = new Set(keep.concat(['project.json']));
+    for (const n of await fs.promises.readdir(dir)) { if (!ok.has(n) && okName(n)) await fs.promises.rm(path.join(dir, n), { force: true }); }
+  }
+  await writeAtomic(path.join(dir, 'project.json'), json); // last, so a half-written save never hides an older good one
+  return true;
+});
+ipcMain.handle('lmm:proj-remove', async (e, id) => {
+  if (!fromApp(e)) return false;
+  const dir = projDir(id); if (path.dirname(dir) !== projRoot()) return false;
+  await fs.promises.rm(dir, { recursive: true, force: true }); return true;
 });
 
 /* ---------- saving exports: native Save dialog ---------- */

@@ -25,7 +25,7 @@ if (mode === 'site') {
   process.exit(0);
 }
 
-let app = rd('src/app.js').replace('/*__PREP__*/', () => rd('src/prep.js'));
+let app = rd('src/app.js').replace('/*__PREP__*/', () => rd('src/prep.js')).replace('/*__PROJECTS__*/', () => rd('src/projects.js'));
 let html = rd('src/template.html');
 html = html.replace('/*__CORE__*/', () => rd('src/core.js'));
 html = html.replace('/*__DESKTOP__*/', () => (mode === 'desktop' ? rd('src/desktop.js') : ''));

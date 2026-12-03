@@ -20,6 +20,22 @@
   document.getElementById('fbBug').addEventListener('click', ()=>issue('bug.yml'));
   document.getElementById('fbIdea').addEventListener('click', ()=>issue('idea.yml'));
 
+  // Projects: autosaved files in the user data folder, reached through the preload (see projects.js).
+  if(d.projects){
+    const P = d.projects;
+    window.lmmProjectsBackend = {
+      list: () => P.list(),
+      read: async (id, name) => { const b = await P.read(id, name); return b ? new Blob([b]) : null; },
+      write: async (id, json, files, keep) => {
+        const arr = []; for(const n of Object.keys(files)) arr.push({ name: n, data: await files[n].arrayBuffer() });
+        return P.write(id, json, arr, keep);
+      },
+      remove: (id) => P.remove(id),
+    };
+    // The window is about to close: save now.
+    d.onFlush(() => (window.__lmmFlush ? window.__lmmFlush() : null));
+  }
+
   d.getSettings().then(s => { auto.checked = !!s.autoUpdate; });
   auto.addEventListener('change', () => d.setAutoUpdate(auto.checked));
 

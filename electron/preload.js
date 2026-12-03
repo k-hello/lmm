@@ -16,5 +16,13 @@ contextBridge.exposeInMainWorld('lmmDesktop', {
   checkForUpdates: () => ipcRenderer.invoke('lmm:check'),
   restart: (hasWork) => ipcRenderer.invoke('lmm:restart', !!hasWork),
   saveFile: (name, data) => ipcRenderer.invoke('lmm:save-file', String(name), data),
+  projects: {
+    list: () => ipcRenderer.invoke('lmm:proj-list'),
+    read: (id, name) => ipcRenderer.invoke('lmm:proj-read', String(id), String(name)),
+    write: (id, json, files, keep) => ipcRenderer.invoke('lmm:proj-write', String(id), String(json), files, keep),
+    remove: (id) => ipcRenderer.invoke('lmm:proj-remove', String(id)),
+  },
+  // Main asks the page to save before the window closes; we answer when the save is done.
+  onFlush: (cb) => ipcRenderer.on('lmm:flush', async () => { try { await cb(); } catch (e) {} ipcRenderer.send('lmm:flushed'); }),
   onUpdate: (cb) => ipcRenderer.on('lmm:update', (_e, payload) => cb(payload)),
 });
