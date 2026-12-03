@@ -10,6 +10,7 @@ const S = { orient:'landscape', res:'auto', loop:'loop' };
 let photos = [], frames = [], sel = 0, nextId = 1;
 let PRJ = null; // projects.js (autosave); set at the end of this file
 window.__lmmHasWork = ()=>frames.length>0;
+let R = { a:null, b:null }; // trim range as positions among the frames that are in the animation (null = open end)
 let playing = false, dir = 1, rev = false, timer = null, nextAt = 0;
 let audioFile = null, audioEl = null, audioUrl = null;
 let downloadsCap = null;
@@ -71,6 +72,15 @@ function seg(id,cb){
   });
 }
 function active(){ return frames.filter(f=>!f.excluded); }
+// Trim range: positions (0-based, inclusive) among the active frames. An open end means the first or last frame.
+function rangeBounds(){
+  const n = active().length; if(!n) return {lo:0,hi:-1,n:0};
+  const lo = R.a==null ? 0 : Math.min(Math.max(R.a,0),n-1);
+  const hi = R.b==null ? n-1 : Math.min(Math.max(R.b,0),n-1);
+  return {lo:Math.min(lo,hi), hi:Math.max(lo,hi), n};
+}
+function rangeFrames(){ const r = rangeBounds(); return active().slice(r.lo,r.hi+1); }
+function rangeIdx(){ const r = rangeBounds(); return activeIdx().slice(r.lo,r.hi+1); }
 
 /* ---------- decode ---------- */
 const heicCache = new WeakMap();
@@ -285,11 +295,12 @@ const selSet = new (class extends Set{
 function paintSel(){ document.querySelectorAll('#strip .tl').forEach(el=>{ const f=frames[+el.dataset.i]; el.classList.toggle('multi',!!f && selSet.has(f)); }); }
 function selectAll(){ selSet.clear(); frames.forEach(f=>{ if(!f.excluded) selSet.add(f); }); paintSel(); setStatus(selSet.size+' frame'+(selSet.size===1?'':'s')+' selected.'); }
 let selAnchor = null;
-function snapState(){ return { list:frames.slice(), sel, st:frames.map(f=>({f,c:f.corners.map(p=>p.slice()),rot:f.rot,ex:f.excluded,ed:f.edited})) }; }
+function snapState(){ return { list:frames.slice(), sel, rng:{a:R.a,b:R.b}, st:frames.map(f=>({f,c:f.corners.map(p=>p.slice()),rot:f.rot,ex:f.excluded,ed:f.edited})) }; }
 function pushUndo(){ undoStack.push(snapState()); if(undoStack.length>150) undoStack.shift(); redoStack.length=0; }
 function restoreState(s){
   frames.splice(0,frames.length,...s.list);
   s.st.forEach(x=>{ x.f.corners=x.c.map(p=>p.slice()); x.f.rot=x.rot; x.f.excluded=x.ex; x.f.edited=x.ed; x.f.thumb=null; x.f.prev=null; blobCache.delete(x.f.id); });
+  if(s.rng){ R.a = s.rng.a; R.b = s.rng.b; }
   sel = Math.max(0,Math.min(s.sel,frames.length-1)); selSet.clear();
   if(edF){ if(frames.includes(edF)){ placeOverlay(); drawEditorPreview(); } else closeEditor(); }
   refreshAll(true);
@@ -349,9 +360,10 @@ function buildStrip(){
 }
 function clearDropMarks(){ document.querySelectorAll('.tl.drop-before,.tl.drop-after').forEach(x=>x.classList.remove('drop-before','drop-after')); }
 function updateStrip(instant){
-  const els = $('strip').children;
+  const els = $('strip').children, inR = new Set(rangeIdx()), ranged = R.a!=null || R.b!=null;
   for(let i=0;i<els.length;i++){
     const d = Math.abs(i-sel);
+    els[i].classList.toggle('oor', ranged && !frames[i].excluded && !inR.has(i));
     els[i].classList.toggle('active', i===sel);
     if(i===sel) els[i].setAttribute('aria-current','true'); else els[i].removeAttribute('aria-current');
     els[i].style.opacity = i===sel ? 1 : Math.max(0.18, 1 - 0.2*d);
@@ -375,7 +387,7 @@ function chipFor(f){
 function drawStage(){
   const cv = $('stage'), ctx = cv.getContext('2d');
   const f = frames[sel];
-  if(!f){ ctx.clearRect(0,0,cv.width,cv.height); $('tagN').textContent=''; $('tagS').textContent=''; return; }
+  if(!f){ ctx.clearRect(0,0,cv.width,cv.height); $('tagN').textContent=''; $('tagS').textContent=''; updateTrimHead(); return; }
   if(!f.prev) f.prev = renderFrameCanvas(f,PREV_W);
   if(cv.width!==f.prev.width || cv.height!==f.prev.height){ cv.width=f.prev.width; cv.height=f.prev.height; }
   ctx.drawImage(f.prev,0,0);
@@ -385,6 +397,7 @@ function drawStage(){
   const [cls,label] = chipFor(f);
   const t = $('tagS'); t.className = 'tag '+cls; t.textContent = label;
   t.title = (f.notes||[]).join(', ');
+  updateTrimHead();
   $('aOut').title = $('aOut').ariaLabel = f.excluded ? 'Put back in the animation' : 'Leave out of the animation'; $('aOut').classList.toggle('on',!!f.excluded);
 }
 function select(i,center){
@@ -436,9 +449,9 @@ function refreshAll(centerInstant){
 function activeIdx(){ const r=[]; frames.forEach((f,i)=>{ if(!f.excluded) r.push(i); }); return r; }
 function setPlayIcon(){ $('icoPlay').innerHTML = playing ? '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>'; }
 function play(r){
-  const act = activeIdx(); if(!act.length) return;
+  const act = rangeIdx(); if(!act.length) return;
   rev = !!r;
-  if(frames[sel].excluded) sel = rev ? act[act.length-1] : act[0];
+  if(!act.includes(sel)) sel = rev ? act[act.length-1] : act[0];
   if(S.loop==='once' && sel===act[rev?0:act.length-1]) sel = rev ? act[act.length-1] : act[0];
   playing = true; dir = rev?-1:1; setPlayIcon(); drawStage(); updateStrip(false);
   if(!rev) startAudio(); nextAt = performance.now() + 1000/settings().fps; schedule();
@@ -447,7 +460,7 @@ function pause(){ playing=false; clearTimeout(timer); stopAudio(); setPlayIcon()
 function schedule(){ clearTimeout(timer); timer = setTimeout(step, Math.max(0,nextAt-performance.now())); }
 function step(){
   if(!playing) return;
-  const act = activeIdx(); if(!act.length){ pause(); return; }
+  const act = rangeIdx(); if(!act.length){ pause(); return; }
   let pos = act.indexOf(sel); if(pos<0) pos = 0;
   let wrapped = false;
   if(S.loop==='boom'){
@@ -491,7 +504,7 @@ $('inAudio').onchange = (e)=>{
 };
 function updateAudioHint(){
   if(!audioEl) return;
-  const d = audioEl.duration; const vid = active().length / settings().fps;
+  const d = audioEl.duration; const vid = rangeFrames().length / settings().fps;
   $('audioHint').textContent = isFinite(d) ? 'Music '+fmtTime(d)+', animation '+vid.toFixed(1)+' s. The music is cut to the length of the animation.' : '';
 }
 function startAudio(){
@@ -503,7 +516,7 @@ function stopAudio(){ if(audioEl){ try{ audioEl.pause(); }catch(e){} } }
 function restartAudio(){ if(audioEl){ try{ audioEl.currentTime = 0; if(playing) audioEl.play().catch(()=>{}); }catch(e){} } }
 function syncAudioPos(){
   if(!audioEl) return;
-  const pos = Math.max(0, activeIdx().indexOf(sel));
+  const pos = Math.max(0, rangeIdx().indexOf(sel));
   try{ const t = pos / settings().fps; audioEl.currentTime = isFinite(audioEl.duration) ? Math.min(t, audioEl.duration-0.05) : t; }catch(e){}
 }
 
@@ -609,9 +622,11 @@ function updateSummary(){
   const act = active(); const s = settings(); const o = outputSize();
   const check = act.filter(f=>f.conf<0.7 && !f.edited).length;
   $('vRes').textContent = S.res==='auto' ? s.res+'p auto' : s.res+'p';
-  $('summary').innerHTML = '<b>'+act.length+'</b> frames &middot; <b>'+(act.length/s.fps).toFixed(1)+' s</b> at '+s.fps+' fps &middot; <b>'+o.w+'&times;'+o.h+'</b>'+(check?' &middot; <b style="color:var(--yellow)">'+check+' to check</b>':'');
-  $('ffcmd').textContent = 'ffmpeg -framerate '+s.fps+' -i '+s.prefix+'%0'+Math.max(3,String(act.length||1).length)+'d.'+s.fmt+' -i music.mp3 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest stopmotion.mp4';
+  const rg = rangeFrames(), ranged = rg.length!==act.length;
+  $('summary').innerHTML = '<b>'+rg.length+'</b> frames'+(ranged?' (of '+act.length+')':'')+' &middot; <b>'+(rg.length/s.fps).toFixed(1)+' s</b> at '+s.fps+' fps &middot; <b>'+o.w+'&times;'+o.h+'</b>'+(check?' &middot; <b style="color:var(--yellow)">'+check+' to check</b>':'');
+  $('ffcmd').textContent = 'ffmpeg -framerate '+s.fps+' -i '+s.prefix+'%0'+Math.max(3,String(rg.length||1).length)+'d.'+s.fmt+' -i music.mp3 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest stopmotion.mp4';
   $('btnVideo').disabled = !act.length || !('VideoEncoder' in window);
+  updateTrimPanel();
   $('btnVideo').title = ('VideoEncoder' in window) ? '' : 'Use Chrome or Edge to make the MP4 here';
   $('btnZip').disabled = !act.length;
 }
@@ -786,11 +801,96 @@ document.addEventListener('keydown',e=>{
   else if(k==='ArrowRight'){ if(e.shiftKey) extend(1); else { halt(); select(sel+1,true); } }
   else if(k===','){ if(!playing) select(sel-1,true); }
   else if(k==='.'){ if(!playing) select(sel+1,true); }
+  else if(k==='i'||k==='I'){ if(e.shiftKey) trimClear('a'); else trimSet('a'); }
+  else if(k==='o'||k==='O'){ if(e.shiftKey) trimClear('b'); else trimSet('b'); }
   else if(k==='Home'){ halt(); select(0,true); }
   else if(k==='End'){ halt(); select(frames.length-1,true); }
   else used = false;
   if(used) e.preventDefault();
 });
+
+/* ---------- trim panel (in and out points, like a video editor) ---------- */
+function trimDesc(){
+  const r = rangeBounds(), n = r.n; if(!n) return 'No frames yet';
+  if(R.a==null && R.b==null) return 'Whole video, '+n+' frame'+(n===1?'':'s');
+  const k = r.hi-r.lo+1;
+  return 'In '+pad(r.lo+1,n)+' / Out '+pad(r.hi+1,n)+', '+k+' of '+n+' frames ('+(k/settings().fps).toFixed(1)+' s)';
+}
+function updateTrimHead(){
+  const hd = $('trHead'); if(!hd) return;
+  const n = active().length, f = frames[sel], pos = f ? active().indexOf(f) : -1;
+  hd.style.display = (pos<0 || !n) ? 'none' : 'block';
+  if(pos>=0 && n) hd.style.left = ((pos+0.5)/n*100)+'%';
+}
+function updateTrimPanel(){
+  const n = active().length, r = rangeBounds(), ranged = R.a!=null || R.b!=null;
+  $('trInfo').textContent = trimDesc();
+  $('trBadge').textContent = ranged && n ? (r.hi-r.lo+1)+' of '+n : '';
+  $('trSel').style.left = n ? (r.lo/n*100)+'%' : '0'; $('trSel').style.right = n ? ((n-1-r.hi)/n*100)+'%' : '0';
+  const h1 = $('trH1'), h2 = $('trH2');
+  h1.style.left = n ? (r.lo/n*100)+'%' : '0'; h2.style.left = n ? ((r.hi+1)/n*100)+'%' : '100%';
+  [[h1,r.lo],[h2,r.hi]].forEach(([h,v])=>{ h.setAttribute('aria-valuemin',1); h.setAttribute('aria-valuemax',Math.max(1,n)); h.setAttribute('aria-valuenow',v+1); h.setAttribute('aria-valuetext','Frame '+(v+1)+' of '+n); });
+  $('trTicks').style.setProperty('--tw', n ? (100/n)+'%' : '12px');
+  $('trClear').disabled = !ranged;
+  updateTrimHead();
+  const els = $('strip').children, inR = new Set(rangeIdx());
+  for(let i=0;i<els.length;i++) els[i].classList.toggle('oor', ranged && !frames[i].excluded && !inR.has(i));
+}
+function trimChanged(){ if(PRJ) PRJ.touch(); updateTrimPanel(); updateAudioHint(); updateSummary(); if(playing && !rangeIdx().includes(sel)){ const a = rangeIdx(); sel = a[0]; drawStage(); updateStrip(false); } }
+function openTrim(on){ $('trimPanel').hidden = !on; $('bTrim').setAttribute('aria-expanded',on?'true':'false'); if(on) updateTrimPanel(); }
+$('bTrim').onclick = ()=>openTrim($('trimPanel').hidden);
+function trimPos(){ const f = frames[sel]; return f && !f.excluded ? active().indexOf(f) : -1; }
+function trimSet(which){
+  const pos = trimPos(); if(pos<0){ setStatus('Pick a frame that is in the animation first.'); return; }
+  pushUndo(); const r = rangeBounds();
+  if(which==='a'){ R.a = pos; if(pos>r.hi) R.b = null; }
+  else { R.b = pos; if(pos<r.lo) R.a = null; }
+  openTrim(true); trimChanged();
+  setStatus(which==='a' ? 'In point set at frame '+(pos+1)+'.' : 'Out point set at frame '+(pos+1)+'.');
+}
+function trimClear(which){
+  if(which==='a' ? R.a==null : R.b==null) return;
+  pushUndo(); if(which==='a') R.a = null; else R.b = null; trimChanged(); setStatus((which==='a'?'In':'Out')+' point cleared.');
+}
+$('trIn').onclick = ()=>trimSet('a'); $('trOut').onclick = ()=>trimSet('b');
+$('trClear').onclick = ()=>{ if(R.a==null && R.b==null) return; pushUndo(); R.a = R.b = null; trimChanged(); setStatus('Range cleared.'); };
+(function(){
+  const bar = $('trBar');
+  const posAt = (x)=>{ const r = bar.getBoundingClientRect(), n = active().length; return Math.max(0,Math.min(n-1,Math.floor((x-r.left)/r.width*n))); };
+  [['trH1','a'],['trH2','b']].forEach(([id,which])=>{
+    const h = $(id);
+    h.addEventListener('pointerdown',e=>{
+      if(!active().length) return;
+      e.preventDefault(); e.stopPropagation(); h.setPointerCapture(e.pointerId); h.classList.add('drag');
+      pushUndo(); const mark = undoStack.length-1, a0 = R.a, b0 = R.b, pid = e.pointerId;
+      const mv = (ev)=>{
+        const p = posAt(ev.clientX), r = rangeBounds();
+        if(which==='a') R.a = Math.min(p,r.hi); else R.b = Math.max(p,r.lo);
+        trimChanged();
+      };
+      const up = ()=>{ dragCancel = null; h.classList.remove('drag'); h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up); h.removeEventListener('pointercancel',up);
+        if(R.a===a0 && R.b===b0){ undoStack.length = Math.min(undoStack.length,mark); } else { const n = active().length; if(R.a===0) R.a = null; if(R.b===n-1) R.b = null; trimChanged(); } };
+      dragCancel = ()=>{ h.removeEventListener('pointermove',mv); h.removeEventListener('pointerup',up); h.removeEventListener('pointercancel',up); try{ h.releasePointerCapture(pid); }catch(_){}
+        h.classList.remove('drag'); undoStack.length = Math.min(undoStack.length,mark); R.a = a0; R.b = b0; trimChanged(); };
+      h.addEventListener('pointermove',mv); h.addEventListener('pointerup',up); h.addEventListener('pointercancel',up);
+    });
+    h.addEventListener('keydown',e=>{
+      const d = {ArrowLeft:-1,ArrowRight:1}[e.key]; if(!d) return;
+      e.preventDefault(); e.stopPropagation(); const r = rangeBounds(); if(!r.n) return;
+      pushUndo();
+      if(which==='a') R.a = Math.max(0,Math.min(r.hi,r.lo+d)); else R.b = Math.min(r.n-1,Math.max(r.lo,r.hi+d));
+      trimChanged();
+    });
+  });
+  // Click or drag on the bar moves the playhead.
+  const scrub = (e)=>{ const p = posAt(e.clientX), f = active()[p]; if(f){ if(playing) pause(); select(frames.indexOf(f),true); } };
+  bar.addEventListener('pointerdown',e=>{
+    if(e.target.classList.contains('trh') || !active().length) return;
+    e.preventDefault(); bar.setPointerCapture(e.pointerId); scrub(e);
+    const mv = (ev)=>scrub(ev), up = ()=>{ bar.removeEventListener('pointermove',mv); bar.removeEventListener('pointerup',up); };
+    bar.addEventListener('pointermove',mv); bar.addEventListener('pointerup',up);
+  });
+})();
 
 /* ---------- export ---------- */
 async function saveFile(name, blob){
@@ -814,7 +914,7 @@ async function renderFrameBlob(full, f, o, fmt, trim){
   return toBlob(canvasFrom(C.warpQuad(src, C.rotateCorners(cs,k), o.w, o.h, trim)), fmt);
 }
 async function buildFrames(){
-  const act = active(); const s = settings(); const o = outputSize();
+  const act = rangeFrames(); const s = settings(); const o = outputSize();
   const need = act.filter(f=>{ const c = blobCache.get(f.id); return !c || c.sig!==frameSig(f,o,s); });
   const byPhoto = new Map();
   need.forEach(f=>{ if(!byPhoto.has(f.photo)) byPhoto.set(f.photo,[]); byPhoto.get(f.photo).push(f); });

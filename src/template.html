@@ -157,6 +157,24 @@
   select,input[type=text]{font:inherit;font-weight:500;background:var(--card2);color:var(--text);border:2px solid var(--line);border-radius:14px;padding:9px 12px;width:100%}
   input[type=range]{width:100%;accent-color:var(--teal)}
   .fv{color:var(--text);font-weight:700}
+  .trbtn{display:inline-flex;align-items:center;gap:7px;border:2px solid var(--line);background:var(--card2);color:var(--text);border-radius:99px;padding:0 14px;min-height:44px;font-weight:700;font-size:14px;margin-left:auto}
+  .trbtn:hover,.trbtn:focus-visible,.trbtn[aria-expanded=true]{border-color:var(--yellow);color:var(--yellow)}
+  .trbtn small{font-size:12px;color:var(--yellow);font-weight:800}
+  .trimpanel{margin-top:12px;background:var(--card2);border:1px solid var(--line);border-radius:18px;padding:12px 14px}
+  .trimpanel[hidden]{display:none}
+  .trhead{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:13px;font-weight:700}
+  .trbtns{display:inline-flex;gap:6px;flex-wrap:wrap}
+  .trs{border:2px solid var(--line);background:var(--card);color:var(--text);border-radius:99px;padding:0 12px;min-height:36px;font-weight:700;font-size:13px}
+  .trs:hover,.trs:focus-visible{border-color:var(--yellow);color:var(--yellow)}
+  .trs kbd{font:700 11px var(--display);opacity:.7;margin-left:4px}
+  #trBar{position:relative;height:46px;background:#0b1a18;border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:pointer;user-select:none;margin:0 10px}
+  #trTicks{position:absolute;inset:0;border-radius:10px;overflow:hidden;background:repeating-linear-gradient(90deg,rgba(246,240,226,.18) 0 1px,transparent 1px var(--tw,12px))}
+  #trSel{position:absolute;top:0;bottom:0;background:rgba(25,195,176,.28);border-top:3px solid var(--teal);border-bottom:3px solid var(--teal);pointer-events:none}
+  #trHead{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1.5px;background:var(--yellow);border-radius:2px;pointer-events:none;box-shadow:0 0 0 1px #1a1411}
+  .trh{position:absolute;top:-4px;bottom:-4px;width:16px;margin-left:-8px;background:var(--teal);border:2px solid #1a1411;border-radius:6px;cursor:ew-resize;touch-action:none;z-index:2}
+  .trh::after{content:"";position:absolute;left:50%;top:30%;bottom:30%;width:2px;margin-left:-1px;background:#1a1411;border-radius:1px}
+  .trh:focus-visible,.trh.drag{outline:3px solid var(--yellow);background:var(--yellow)}
+  #strip .tl.oor{filter:grayscale(.8) brightness(.55)}
   .knobs{display:flex;gap:12px;justify-content:center;margin:4px 0 14px}
   .knobbox{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;background:var(--card2);border:1px solid var(--line);border-radius:18px;padding:12px 8px;font-size:13px}
   .knobbox b{font:800 14px var(--display);margin-top:6px} .knobbox .fv{font-size:12px;color:var(--yellow);min-height:16px}
@@ -596,11 +614,30 @@
             <button class="ico play" id="bPlay" title="Play / pause (space)" aria-label="Play or pause"><svg viewBox="0 0 24 24" id="icoPlay"><path d="M8 5v14l11-7z"/></svg></button>
             <button class="ico" id="bNext" title="Next frame" aria-label="Next frame"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5l11 7L4 19z"/></svg></button>
             <div class="seg" id="segLoop"><button data-v="once">Once</button><button data-v="loop" class="on">Loop</button><button data-v="boom">Boomerang</button></div>
+            <button class="trbtn" id="bTrim" aria-expanded="false" aria-controls="trimPanel" title="Trim: choose the part of the video to play and export (I and O)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg><span>Trim</span><small id="trBadge"></small></button>
+          </div>
+          <div class="trimpanel" id="trimPanel" hidden role="group" aria-label="Trim the video">
+            <div class="trhead">
+              <span id="trInfo" aria-live="polite">Whole video</span>
+              <span class="trbtns">
+                <button class="trs" id="trIn" title="Set in at the playhead (I)">Set in <kbd>I</kbd></button>
+                <button class="trs" id="trOut" title="Set out at the playhead (O)">Set out <kbd>O</kbd></button>
+                <button class="trs" id="trClear" title="Clear in and out (Shift+I, Shift+O)">Clear</button>
+              </span>
+            </div>
+            <div id="trBar" role="group" aria-label="Timeline. Drag the handles to set where the video starts and ends.">
+              <div id="trTicks"></div><div id="trSel"></div><div id="trHead"></div>
+              <div class="trh" id="trH1" role="slider" tabindex="0" aria-label="In point. Arrow keys move it one frame."></div>
+              <div class="trh" id="trH2" role="slider" tabindex="0" aria-label="Out point. Arrow keys move it one frame."></div>
+            </div>
+            <p class="hint" style="margin:6px 0 10px">Playback loops inside the range, and the zip and MP4 contain only these frames. I sets the in point at the playhead, O the out point, Shift+I and Shift+O clear them. Esc cancels a drag.</p>
+            <div class="knobs" id="trKnobs">
+              <div class="knobbox"><div class="knob" id="kTrim"></div><b>Edge trim</b><span class="fv" id="vTrim">0.4% in</span></div>
+              <div class="knobbox"><div class="knob" id="kSens"></div><b>Edges</b><span class="fv" id="vSens">0.50</span></div>
+            </div>
           </div>
           <div class="knobs">
             <div class="knobbox"><div class="knob" id="kFps"></div><b>Speed</b><span class="fv" id="vFps">8 fps</span></div>
-            <div class="knobbox"><div class="knob" id="kTrim"></div><b>Trim</b><span class="fv" id="vTrim">0.4% in</span></div>
-            <div class="knobbox"><div class="knob" id="kSens"></div><b>Edges</b><span class="fv" id="vSens">0.50</span></div>
             <input id="sFps" type="range" min="1" max="25" step="1" value="8" hidden>
             <input id="sTrim" type="range" min="-12" max="12" step="0.1" value="0.4" hidden>
             <input id="sSens" type="range" min="0.1" max="0.9" step="0.05" value="0.5" hidden>

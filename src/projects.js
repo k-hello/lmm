@@ -88,7 +88,7 @@ const uid = ()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const SEGS = [['segOrient','orient'],['segRes','res'],['segLoop','loop']];
 function captureSettings(){
   return { orient:S.orient, res:S.res, loop:S.loop, aspect:$('sAspect').value, turn:$('sTurn').value, trim:+$('sTrim').value, sens:+$('sSens').value,
-    sort:$('sSort').value, fps:+$('sFps').value, fmt:$('sFmt').value, prefix:$('sPrefix').value };
+    sort:$('sSort').value, fps:+$('sFps').value, fmt:$('sFmt').value, prefix:$('sPrefix').value, rin:R.a, rout:R.b };
 }
 function applySettings(o){
   o = Object.assign({}, DEFAULTS, o||{});
@@ -97,6 +97,7 @@ function applySettings(o){
   const set = (id,v,ev)=>{ const el = $(id); el.value = v; if(ev) el.dispatchEvent(new Event(ev,{bubbles:true})); };
   set('sAspect',o.aspect,'input'); set('sTurn',o.turn,'input'); set('sFmt',o.fmt,'input'); set('sPrefix',o.prefix,'input');
   set('sTrim',o.trim,'input'); set('sSens',o.sens,'input'); set('sFps',o.fps,'input');
+  R.a = o.rin==null ? null : o.rin; R.b = o.rout==null ? null : o.rout; updateTrimPanel();
   set('sSort',o.sort); // no event: re-sorting would undo the saved frame order
 }
 const r2 = (v)=>Math.round(v*100)/100;
