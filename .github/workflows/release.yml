@@ -1,18 +1,49 @@
 name: Release (Windows installer)
+# Publishes a release automatically when package.json gets a new version on main.
+# Tag pushes (v*) and manual runs still work as before.
 on:
   push:
+    branches: [main]
+    paths: ['package.json']
     tags: ['v*']
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
   win:
+    # Only the public repo publishes; the private source mirror never builds releases.
+    if: github.repository == 'k-hello/lmm'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: npm }
-      - run: npm ci
-      - run: node scripts/build.js desktop
-      - run: npx electron-builder --win --publish always
+      - name: Read version and skip if already released
+        id: ver
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          echo "v=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" >/dev/null 2>&1 && [ "${{ github.event_name }}" = "push" ] && [ "${{ github.ref_type }}" = "branch" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"; echo "v$V already released, nothing to do"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.ver.outputs.skip != 'true'
+        with: { node-version: 20, cache: npm }
+      - if: steps.ver.outputs.skip != 'true'
+        run: npm ci
+      - if: steps.ver.outputs.skip != 'true'
+        run: node scripts/build.js desktop
+      - name: Build installer and upload to the release
+        if: steps.ver.outputs.skip != 'true'
+        run: npx electron-builder --win --publish always
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Make the release public (electron-builder creates drafts)
+        if: steps.ver.outputs.skip != 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit "v${{ steps.ver.outputs.v }}" --draft=false --latest
