@@ -11,7 +11,7 @@ function setView(v,noHist){
   });
   if(v==='paint') paintShow();
   if(v==='prep') prepShow();
-  window.scrollTo(0,0);
+  window.scrollTo(0,0); const m = document.getElementById('appmain'); if(m) m.scrollTop = 0;
 }
 document.querySelectorAll('.step,.tool[data-view]').forEach(b=>{ b.onclick = ()=>setView(b.dataset.view); });
 $('bBack').onclick = ()=>{ let p = viewHist.pop(); while(p && p===document.body.dataset.view) p = viewHist.pop(); setView(p||'home',true); };
@@ -355,30 +355,4 @@ $('pcClear').onclick = ()=>{ PT.strokes[PT.idx] = []; paintDraw(); };
   cv.addEventListener('pointerleave',()=>{ cur.style.display='none'; });
   const end = ()=>{ drawing = false; PT.cur = null; };
   cv.addEventListener('pointerup',end); cv.addEventListener('pointercancel',end);
-})();
-
-
-/* ================= home star: stop-motion "boil" at 8 fps ================= */
-(function(){
-  const star = document.querySelector('#home .star path'), svg = document.querySelector('#home .star');
-  if(!star || (window.matchMedia && matchMedia('(prefers-reduced-motion:reduce)').matches)) return;
-  // four hand-wobbled versions of the same seven-point star, like redrawn frames
-  const seeds = [[0,3,-2,4,-3,2,-1],[2,-1,3,-3,2,-2,3],[-2,2,0,3,-1,3,-3],[1,-3,2,-1,4,-1,0]];
-  const inner = [[0,-2,2,-1,3,-2,1],[-1,2,-2,2,-1,3,-2],[2,0,-3,1,-2,1,3],[-2,3,1,-3,0,-1,2]];
-  const frames = seeds.map((w,j)=>{
-    let pts=[];
-    for(let k=0;k<7;k++){
-      const a=(-90+k*360/7)*Math.PI/180, R=96+w[k];
-      pts.push((110+R*Math.cos(a)).toFixed(1)+' '+(110+R*Math.sin(a)).toFixed(1));
-      const a2=(-90+(k+.5)*360/7)*Math.PI/180, r=44+inner[j][k];
-      pts.push((110+r*Math.cos(a2)).toFixed(1)+' '+(110+r*Math.sin(a2)).toFixed(1));
-    }
-    return 'M'+pts.join(' L')+'Z';
-  });
-  const tilt = [-4,-2.5,-5,-3];
-  let i = 0;
-  setInterval(()=>{
-    if(document.body.dataset.view!=='home' || document.hidden) return;
-    i = (i+1)%4; star.setAttribute('d',frames[i]); svg.style.transform='translate(-50%,-50%) rotate('+tilt[i]+'deg)';
-  }, 125);
 })();

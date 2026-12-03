@@ -63,5 +63,13 @@ if (mode === 'desktop') {
   html = html.replace(/<link rel="preconnect" href="https:\/\/fonts\.googleapis\.com">\s*\n?\s*<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com[^>]*>/, '<link rel="stylesheet" href="vendor/fonts.css">');
   if (/googleapis|cdn\.jsdelivr/.test(html)) throw new Error('build: external URL left in desktop build');
 }
+{ // Home mosaic photos (src/img). Desktop: copied next to index.html, served by the lmm:// protocol.
+  // Web: inlined as data URIs, so the single index.html works on its own.
+  const imgDir = path.join(root, 'src', 'img');
+  const used = [...new Set([...html.matchAll(/src="img\/([\w.-]+\.jpg)"/g)].map(m => m[1]))];
+  for (const f of used) if (!fs.existsSync(path.join(imgDir, f))) throw new Error('build: missing src/img/' + f);
+  if (mode === 'desktop') fs.cpSync(imgDir, path.join(out, 'img'), { recursive: true });
+  else html = html.replace(/src="img\/([\w.-]+\.jpg)"/g, (m, f) => 'src="data:image/jpeg;base64,' + fs.readFileSync(path.join(imgDir, f)).toString('base64') + '"');
+}
 fs.writeFileSync(path.join(out, 'index.html'), html);
 console.log(mode, 'built', html.length, 'bytes ->', path.relative(root, out));
