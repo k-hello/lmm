@@ -1,5 +1,8 @@
 /* ================= views ================= */
-function setView(v){
+const viewHist = [];
+function setView(v,noHist){
+  const cur = document.body.dataset.view;
+  if(!noHist && cur && cur!==v){ viewHist.push(cur); if(viewHist.length>50) viewHist.shift(); }
   document.body.dataset.view = v;
   document.querySelectorAll('.step').forEach(b=>{
     if(!b.classList.contains('step')) return;
@@ -11,6 +14,7 @@ function setView(v){
   window.scrollTo(0,0);
 }
 document.querySelectorAll('.step,.tool[data-view]').forEach(b=>{ b.onclick = ()=>setView(b.dataset.view); });
+$('bBack').onclick = ()=>{ let p = viewHist.pop(); while(p && p===document.body.dataset.view) p = viewHist.pop(); setView(p||'home',true); };
 document.querySelectorAll('[data-goto]').forEach(b=>{ b.onclick = ()=>setView(b.dataset.goto); });
 
 /* ================= output choice + menus ================= */
