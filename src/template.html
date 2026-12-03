@@ -157,6 +157,20 @@
   select,input[type=text]{font:inherit;font-weight:500;background:var(--card2);color:var(--text);border:2px solid var(--line);border-radius:14px;padding:9px 12px;width:100%}
   input[type=range]{width:100%;accent-color:var(--teal)}
   .fv{color:var(--text);font-weight:700}
+  .qwrap{position:relative;display:inline-block}
+  .qwrap .qbtn{position:relative}
+  .qwrap .qbtn small{position:absolute;right:-4px;bottom:-4px;background:var(--ink);border:1px solid var(--line);border-radius:99px;font-size:10px;font-weight:800;line-height:1;padding:2px 5px;color:var(--yellow)}
+  .qmenu{position:absolute;z-index:45;left:0;bottom:calc(100% + 8px);background:var(--card2);border:1px solid var(--line);border-radius:18px;padding:6px;display:flex;flex-direction:column;min-width:170px;box-shadow:0 14px 36px rgba(0,0,0,.5)}
+  .qmenu[hidden]{display:none}
+  .qmenu button{border:0;background:transparent;color:var(--text);font-weight:700;font-size:14px;text-align:left;padding:10px 14px;min-height:44px;border-radius:12px;display:flex;justify-content:space-between;gap:14px}
+  .qmenu button:hover,.qmenu button:focus-visible{background:rgba(25,195,176,.16)}
+  .qmenu button[aria-checked=true]{color:var(--yellow)}
+  .qmenu button span{color:var(--muted);font-weight:600;font-size:12px}
+  #buf{position:absolute;left:50%;top:10px;transform:translateX(-50%);padding:3px 11px;border-radius:99px;background:rgba(10,8,6,.6);font-weight:700;font-size:12px;color:var(--muted);opacity:0;pointer-events:none;transition:opacity .15s;display:flex;align-items:center;gap:6px}
+  #buf.on{opacity:1}
+  #buf i{width:10px;height:10px;border-radius:50%;border:2px solid var(--muted);border-top-color:transparent;animation:bufspin .8s linear infinite}
+  @keyframes bufspin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){#buf i{animation:none}#buf{transition:none}}
   .trbtn{display:inline-flex;align-items:center;gap:7px;border:2px solid var(--line);background:var(--card2);color:var(--text);border-radius:99px;padding:0 14px;min-height:44px;font-weight:700;font-size:14px;margin-left:auto}
   .trbtn:hover,.trbtn:focus-visible,.trbtn[aria-expanded=true]{border-color:var(--yellow);color:var(--yellow)}
   .trbtn small{font-size:12px;color:var(--yellow);font-weight:800}
@@ -608,12 +622,13 @@
       <div>
         <div class="card">
           <h3><span class="dot"></span>Preview</h3>
-          <div id="stageWrap"><canvas id="stage" width="640" height="360" role="img" aria-label="Preview of the current frame"></canvas><div class="tag" id="tagN"></div><div class="tag" id="tagS"></div><button class="stagebtn" id="stFlip" aria-label="Turn this frame upside down" title="Turn upside down (180\u00b0)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.72 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42l1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z"/></svg></button></div>
+          <div id="stageWrap"><canvas id="stage" width="640" height="360" role="img" aria-label="Preview of the current frame"></canvas><div id="buf" role="status" aria-live="polite"><i aria-hidden="true"></i>Buffering</div><div class="tag" id="tagN"></div><div class="tag" id="tagS"></div><button class="stagebtn" id="stFlip" aria-label="Turn this frame upside down" title="Turn upside down (180\u00b0)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.55 5.55L11 1v3.07C7.06 4.56 4 7.92 4 12s3.05 7.44 7 7.93v-2.02c-2.84-.48-5-2.94-5-5.91s2.16-5.43 5-5.91V10l4.55-4.45zM19.93 11c-.17-1.39-.72-2.73-1.62-3.89l-1.42 1.42c.54.75.88 1.6 1.02 2.47h2.02zM13 17.9v2.02c1.39-.17 2.74-.72 3.9-1.61l-1.44-1.44c-.75.54-1.59.89-2.46 1.03zm3.89-2.42l1.42 1.41c.9-1.16 1.45-2.5 1.62-3.89h-2.02c-.14.87-.48 1.72-1.02 2.48z"/></svg></button></div>
           <div class="ctrls">
             <button class="ico" id="bPrev" title="Previous frame" aria-label="Previous frame"><svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg></button>
             <button class="ico play" id="bPlay" title="Play / pause (space)" aria-label="Play or pause"><svg viewBox="0 0 24 24" id="icoPlay"><path d="M8 5v14l11-7z"/></svg></button>
             <button class="ico" id="bNext" title="Next frame" aria-label="Next frame"><svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5l11 7L4 19z"/></svg></button>
             <div class="seg" id="segLoop"><button data-v="once">Once</button><button data-v="loop" class="on">Loop</button><button data-v="boom">Boomerang</button></div>
+            <span class="qwrap"><button class="ico qbtn" id="bQual" aria-haspopup="menu" aria-expanded="false" aria-controls="qMenu" title="Preview quality: Auto" aria-label="Preview quality: Auto"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg><small id="qBadge">Auto</small></button><div class="qmenu" id="qMenu" role="menu" aria-label="Preview quality" hidden><button role="menuitemradio" data-q="auto" aria-checked="true">Auto <span>fits the screen</span></button><button role="menuitemradio" data-q="1" aria-checked="false">Full <span>sharpest</span></button><button role="menuitemradio" data-q="2" aria-checked="false">1/2 <span>smoother</span></button><button role="menuitemradio" data-q="3" aria-checked="false">1/3 <span>smoother</span></button><button role="menuitemradio" data-q="4" aria-checked="false">1/4 <span>smoothest</span></button></div></span>
             <button class="trbtn" id="bTrim" aria-expanded="false" aria-controls="trimPanel" title="Trim: choose the part of the video to play and export (I and O)"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg><span>Trim</span><small id="trBadge"></small></button>
           </div>
           <div class="trimpanel" id="trimPanel" hidden role="group" aria-label="Trim the video">

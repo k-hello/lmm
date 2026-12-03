@@ -2,7 +2,7 @@
 'use strict';
 const C = FrameCore;
 const $ = (id)=>document.getElementById(id);
-const MAXDEC = 7000, SRC = 1100, THUMB_W = 240, PREV_W = 720;
+const MAXDEC = 7000, SRC = 1100, THUMB_W = 240, FULL_MAX = 1280;
 const IMG_RE = /\.(jpe?g|png|webp|bmp|gif|avif|heic|heif)$/i;
 
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -384,13 +384,181 @@ function chipFor(f){
   if(f.conf<0.7) return ['check','Check'];
   return ['ok','Auto'];
 }
+/* ---------- preview buffer: pre-decoded, downscaled bitmaps for smooth playback ---------- */
+// Playback draws ImageBitmaps (decoded once, at a proxy size) from a ring buffer around the playhead.
+// Stopped, the stage refines to the full-quality canvas. Export never touches this: it renders from the photos.
+const PB = { cache:new Map(), bytes:0, hits:0, misses:0, stalls:0, inflight:new Map(), q:'auto', autoStep:0, times:[], refineT:0, filling:false,
+  stall:false, stallTok:0, bufT:0, audioPaused:false, failed:false, cssW:0, lastAsp:0, prevLru:[] };
+try{ const q = localStorage.getItem('lmm.previewQ'); if(['auto','1','2','3','4'].includes(q)) PB.q = q; }catch(e){}
+const AHEAD_SEC = 1.5, BEHIND_MIN = 3;
+const pbCap = ()=> (typeof window.__lmmCacheCap==='number' && window.__lmmCacheCap>0) ? window.__lmmCacheCap : 300*1024*1024;
+function pbCtx(){
+  const o = outputSize(), trim = settings().trim, fw = Math.max(160, Math.min(FULL_MAX, o.w));
+  let w;
+  if(PB.q==='auto') w = Math.ceil((PB.cssW||640)*(window.devicePixelRatio||1)) * Math.pow(0.7,PB.autoStep);
+  else w = fw / +PB.q;
+  w = Math.max(96, Math.min(fw, Math.round(w/2)*2));
+  return { o, trim, fw, w, h:Math.round(w*o.h/o.w) };
+}
+function contentKey(f,c){ return f.photo.id+'|'+f.corners.map(p=>Math.round(p[0]*10)+','+Math.round(p[1]*10)).join(';')+'|'+rotationFor(f)+'|'+c.o.w+'x'+c.o.h+'|'+c.trim; }
+function pbGet(f,c,exact){ const e = PB.cache.get(f.id); if(!e || e.ck!==contentKey(f,c)) return null; if(exact && e.w!==c.w) return null; return e; }
+function pbDrop(id){ const e = PB.cache.get(id); if(!e) return; try{ e.bmp.close(); }catch(_){} PB.bytes -= e.bytes; PB.cache.delete(id); }
+function pbClear(){ [...PB.cache.keys()].forEach(pbDrop); }
+function pbBuild(f,c){
+  const ck = contentKey(f,c), ex = PB.cache.get(f.id);
+  if(ex && ex.ck===ck && ex.w===c.w) return Promise.resolve(ex);
+  const tag = ck+'@'+c.w, inf = PB.inflight.get(f.id);
+  if(inf && inf.tag===tag) return inf.p;
+  const p = (async()=>{
+    try{
+      const src = (f.prev && f.prev.width>=c.w) ? f.prev : renderFrameCanvas(f,c.w);
+      const bmp = await createImageBitmap(src,{resizeWidth:c.w,resizeHeight:c.h,resizeQuality:'medium'});
+      const now = pbCtx();
+      if(!frames.includes(f) || contentKey(f,now)!==ck || now.w!==c.w){ bmp.close(); return null; } // went stale while decoding
+      pbDrop(f.id);
+      const e = { ck, w:c.w, h:c.h, bmp, bytes:c.w*c.h*4 };
+      PB.cache.set(f.id,e); PB.bytes += e.bytes; pbPub();
+      return e;
+    }catch(err){ PB.failed = true; return null; } // no ImageBitmap support: fall back to drawing canvases
+    finally{ if(PB.inflight.get(f.id) && PB.inflight.get(f.id).tag===tag) PB.inflight.delete(f.id); }
+  })();
+  PB.inflight.set(f.id,{tag,p});
+  return p;
+}
+// One step of play order, shared by step() and the look-ahead so they can never disagree.
+function advance(act,pos,d){
+  let wrapped = false;
+  if(S.loop==='boom'){
+    pos += d;
+    if(pos>=act.length){ d=-1; pos=Math.max(0,act.length-2); }
+    else if(pos<0){ d=1; pos=Math.min(1,act.length-1); wrapped=true; }
+  } else {
+    pos += rev ? -1 : 1;
+    if(pos>=act.length || pos<0){
+      if(S.loop==='once') return null;
+      pos = rev ? act.length-1 : 0; wrapped = true;
+    }
+  }
+  return { pos, d, wrapped };
+}
+// Frames wanted in the buffer (nearest first) and frames to keep just behind the playhead.
+function pbWanted(){
+  const act = rangeIdx(), want = [], keep = [];
+  const cur = frames[sel]; if(cur) want.push(cur);
+  if(!act.length) return { want, keep };
+  let pos = act.indexOf(sel); if(pos<0) pos = 0;
+  const fps = settings().fps;
+  if(playing){
+    let st = { pos, d:dir };
+    const n = Math.max(2,Math.ceil(AHEAD_SEC*fps));
+    for(let i=0;i<n;i++){ const nx = advance(act,st.pos,st.d); if(!nx) break; st = nx; want.push(frames[act[nx.pos]]); }
+    const back = Math.max(BEHIND_MIN,Math.ceil(fps*0.25)), sgn = (S.loop==='boom'?dir:(rev?-1:1));
+    for(let k=1;k<=back;k++){ let q = pos-k*sgn; if(S.loop==='loop') q = ((q%act.length)+act.length)%act.length; if(q>=0 && q<act.length) keep.push(frames[act[q]]); }
+  } else {
+    for(let k=1;k<=3;k++){ [pos+k,pos-k].forEach(q=>{ if(q>=0&&q<act.length) want.push(frames[act[q]]); }); }
+  }
+  return { want:[...new Set(want)], keep };
+}
+function pbPurge(c,want,keep){
+  const live = new Set(frames.map(f=>f.id)), keepIds = new Set([...want,...keep].map(f=>f.id));
+  for(const [id,e] of [...PB.cache]){
+    const f = frames.find(x=>x.id===id);
+    if(!live.has(id) || !f || e.ck!==contentKey(f,c) || e.w!==c.w || !keepIds.has(id)) pbDrop(id);
+  }
+  pbPub();
+}
+function pbKick(){ if(PB.filling || PB.failed || !frames.length) return; PB.filling = true; pbFill().catch(()=>{}).then(()=>{ PB.filling = false; }); }
+async function pbFill(){
+  for(;;){
+    if(!frames.length || PB.failed) return;
+    const c = pbCtx(), { want, keep } = pbWanted();
+    pbPurge(c,want,keep);
+    let miss = null, at = -1;
+    for(let i=0;i<want.length;i++){ if(!pbGet(want[i],c,true)){ miss = want[i]; at = i; break; } }
+    if(miss){
+      const need = c.w*c.h*4;
+      if(PB.bytes+need > pbCap()){
+        // Memory cap: drop the frames furthest ahead first (never the current or next one), then only fill what fits.
+        const prot = new Set(want.slice(0,2).map(f=>f.id));
+        for(let i=want.length-1;i>=0 && PB.bytes+need>pbCap();i--){ if(!prot.has(want[i].id) && PB.cache.has(want[i].id)) pbDrop(want[i].id); }
+        for(const f of keep){ if(PB.bytes+need<=pbCap()) break; pbDrop(f.id); }
+        if(PB.bytes+need > pbCap() && at>1) miss = null;
+      }
+    }
+    if(miss){ await pbBuild(miss,c); await sleep(0); continue; }
+    if(!playing) return;
+    await sleep(15);
+  }
+}
+function pbPub(){
+  const cv = $('stage'); cv.dataset.cacheHits = PB.hits; cv.dataset.cacheMisses = PB.misses; cv.dataset.stalls = PB.stalls;
+  cv.dataset.cacheBytes = PB.bytes; cv.dataset.cacheCount = PB.cache.size;
+}
+function pbBufShow(on){
+  clearTimeout(PB.bufT); const el = $('buf');
+  if(on){ PB.bufT = setTimeout(()=>{ el.classList.add('on'); $('stage').dataset.buffering = '1'; },150); }
+  else { el.classList.remove('on'); delete $('stage').dataset.buffering; }
+}
+// Playback waits here for the next frame in order; it never jumps ahead.
+function pbWait(nf,c){
+  PB.stall = true; const tok = ++PB.stallTok; PB.stalls++; pbPub(); pbBufShow(true);
+  if(audioEl && !rev){ try{ audioEl.pause(); PB.audioPaused = true; }catch(e){} }
+  pbKick();
+  pbBuild(nf,c).then(()=>{
+    if(tok!==PB.stallTok) return;
+    PB.stall = false; pbBufShow(false);
+    if(!playing) return;
+    if(PB.audioPaused){ PB.audioPaused = false; startAudio(); }
+    nextAt = performance.now(); step();
+  });
+}
+function pbNoteDraw(ms){
+  PB.times.push(ms); if(PB.times.length>10) PB.times.shift();
+  if(PB.q!=='auto' || PB.times.length<10 || PB.autoStep>=3) return;
+  const avg = PB.times.reduce((a,b)=>a+b,0)/PB.times.length;
+  if(avg > 1000/settings().fps){ PB.autoStep++; PB.times.length = 0; } // too slow for the frame budget: smaller proxies
+}
+// The stage is sized by CSS from the available space, not by the bitmap, so a smaller proxy is just a lighter picture.
+function layoutStage(){
+  const wrap = $('stageWrap'), cv = $('stage'); const aw = wrap.clientWidth; if(!aw) return;
+  const o = outputSize(), asp = o.w/o.h;
+  const dw = Math.max(80, Math.min(aw, innerHeight*0.42*asp)), dh = dw/asp;
+  cv.style.width = dw+'px'; cv.style.height = dh+'px';
+  if(Math.abs(PB.cssW-dw)>1){ PB.cssW = dw; PB.autoStep = 0; }
+  PB.lastAsp = asp;
+}
+if(window.ResizeObserver) new ResizeObserver(()=>{ layoutStage(); }).observe($('stageWrap'));
+addEventListener('resize',layoutStage);
+function ensurePrev(f){
+  const w = pbCtx().fw;
+  if(f.prev && f.prev.width===w) return f.prev;
+  f.prev = renderFrameCanvas(f,w);
+  PB.prevLru = PB.prevLru.filter(x=>x!==f); PB.prevLru.push(f);
+  while(PB.prevLru.length>12){ const o = PB.prevLru.shift(); if(o!==f) o.prev = null; }
+  return f.prev;
+}
+function paintStage(src){
+  const cv = $('stage'), ctx = cv.getContext('2d'), w = src.width, h = src.height;
+  if(cv.width!==w || cv.height!==h){ cv.width = w; cv.height = h; }
+  ctx.drawImage(src,0,0);
+}
 function drawStage(){
   const cv = $('stage'), ctx = cv.getContext('2d');
   const f = frames[sel];
+  clearTimeout(PB.refineT);
   if(!f){ ctx.clearRect(0,0,cv.width,cv.height); $('tagN').textContent=''; $('tagS').textContent=''; updateTrimHead(); return; }
-  if(!f.prev) f.prev = renderFrameCanvas(f,PREV_W);
-  if(cv.width!==f.prev.width || cv.height!==f.prev.height){ cv.width=f.prev.width; cv.height=f.prev.height; }
-  ctx.drawImage(f.prev,0,0);
+  const c = pbCtx();
+  if(Math.abs(PB.lastAsp - c.o.w/c.o.h) > 1e-6) layoutStage();
+  let src = 'full', e = null;
+  if(!PB.failed) e = pbGet(f,c,playing);
+  if(playing && e){ paintStage(e.bmp); src = 'bitmap'; }
+  else if(!playing && f.prev && f.prev.width===c.fw){ paintStage(f.prev); }       // already refined
+  else if(!playing && e){ paintStage(e.bmp); src = 'bitmap'; }                     // buffered bitmap now, refine when stopped
+  else paintStage(ensurePrev(f));
+  if(playing){ if(src==='bitmap') PB.hits++; else PB.misses++; }
+  cv.dataset.drawSrc = src; cv.dataset.proxyW = c.w; cv.dataset.quality = PB.q; cv.dataset.bitmapW = e ? e.w : '';
+  pbPub();
+  if(!playing && src==='bitmap') PB.refineT = setTimeout(()=>{ if(playing || frames[sel]!==f) return; paintStage(ensurePrev(f)); cv.dataset.drawSrc='full'; cv.dataset.bitmapW=''; },120);
   const act = active(); const pos = act.indexOf(f);
   $('stage').setAttribute('aria-label','Frame '+(frames.indexOf(f)+1)+' of '+frames.length+(f.excluded?', left out':''));
   $('tagN').textContent = f.excluded ? 'Left out' : (pad(pos+1,act.length)+' / '+pad(act.length,act.length));
@@ -399,6 +567,7 @@ function drawStage(){
   t.title = (f.notes||[]).join(', ');
   updateTrimHead();
   $('aOut').title = $('aOut').ariaLabel = f.excluded ? 'Put back in the animation' : 'Leave out of the animation'; $('aOut').classList.toggle('on',!!f.excluded);
+  pbKick();
 }
 function select(i,center){
   if(!frames.length) return;
@@ -453,29 +622,28 @@ function play(r){
   rev = !!r;
   if(!act.includes(sel)) sel = rev ? act[act.length-1] : act[0];
   if(S.loop==='once' && sel===act[rev?0:act.length-1]) sel = rev ? act[act.length-1] : act[0];
-  playing = true; dir = rev?-1:1; setPlayIcon(); drawStage(); updateStrip(false);
+  playing = true; dir = rev?-1:1; PB.times.length = 0; setPlayIcon(); drawStage(); updateStrip(false);
   if(!rev) startAudio(); nextAt = performance.now() + 1000/settings().fps; schedule();
 }
-function pause(){ playing=false; clearTimeout(timer); stopAudio(); setPlayIcon(); }
+function pause(){
+  playing=false; clearTimeout(timer); stopAudio(); setPlayIcon();
+  PB.stall = false; PB.stallTok++; PB.audioPaused = false; pbBufShow(false);
+  drawStage(); // show the buffered bitmap straight away, then refine
+}
 function schedule(){ clearTimeout(timer); timer = setTimeout(step, Math.max(0,nextAt-performance.now())); }
 function step(){
-  if(!playing) return;
+  if(!playing || PB.stall) return;
   const act = rangeIdx(); if(!act.length){ pause(); return; }
   let pos = act.indexOf(sel); if(pos<0) pos = 0;
-  let wrapped = false;
-  if(S.loop==='boom'){
-    pos += dir;
-    if(pos>=act.length){ dir=-1; pos=Math.max(0,act.length-2); }
-    else if(pos<0){ dir=1; pos=Math.min(1,act.length-1); wrapped=true; }
-  } else {
-    pos += rev ? -1 : 1;
-    if(pos>=act.length || pos<0){
-      if(S.loop==='once'){ pause(); return; }
-      pos = rev ? act.length-1 : 0; wrapped = true;
-    }
+  const nx = advance(act,pos,dir);
+  if(!nx){ pause(); return; }
+  if(!PB.failed){
+    const c = pbCtx(), nf = frames[act[nx.pos]];
+    if(!pbGet(nf,c,true)){ pbWait(nf,c); return; } // wait for this frame rather than skipping ahead
   }
-  sel = act[pos]; drawStage(); updateStrip(false);
-  if(wrapped && !rev) restartAudio();
+  dir = nx.d; sel = act[nx.pos];
+  const t0 = performance.now(); drawStage(); updateStrip(false); pbNoteDraw(performance.now()-t0);
+  if(nx.wrapped && !rev) restartAudio();
   const iv = 1000/settings().fps; nextAt += iv; if(nextAt < performance.now()-iv) nextAt = performance.now()+iv;
   schedule();
 }
@@ -483,6 +651,22 @@ $('bPlay').onclick = ()=>{ playing ? pause() : play(); };
 $('bPrev').onclick = ()=>{ if(playing) pause(); select(sel-1,true); };
 $('bNext').onclick = ()=>{ if(playing) pause(); select(sel+1,true); };
 seg('segLoop',v=>{ S.loop=v; });
+(function(){
+  const btn = $('bQual'), menu = $('qMenu'), items = [...menu.querySelectorAll('button')];
+  const names = { auto:'Auto', '1':'Full', '2':'1/2', '3':'1/3', '4':'1/4' };
+  const close = (back)=>{ menu.hidden = true; btn.setAttribute('aria-expanded','false'); if(back) btn.focus(); };
+  const paint = ()=>{ items.forEach(b=>b.setAttribute('aria-checked', b.dataset.q===PB.q?'true':'false')); $('qBadge').textContent = names[PB.q]; btn.title = btn.ariaLabel = 'Preview quality: '+names[PB.q]; };
+  btn.onclick = ()=>{ if(menu.hidden){ menu.hidden = false; btn.setAttribute('aria-expanded','true'); (items.find(b=>b.dataset.q===PB.q)||items[0]).focus(); } else close(true); };
+  items.forEach(b=>b.onclick = ()=>{ PB.q = b.dataset.q; PB.autoStep = 0; PB.times.length = 0; try{ localStorage.setItem('lmm.previewQ',PB.q); }catch(e){} paint(); close(true); drawStage(); });
+  menu.addEventListener('keydown',e=>{
+    const i = items.indexOf(document.activeElement);
+    if(e.key==='Escape'){ e.preventDefault(); e.stopPropagation(); close(true); }
+    else if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); e.stopPropagation(); items[(i+(e.key==='ArrowDown'?1:items.length-1))%items.length].focus(); }
+    else if(e.key.startsWith('Arrow')||e.key==='Home'||e.key==='End'){ e.stopPropagation(); }
+  });
+  document.addEventListener('pointerdown',e=>{ if(!menu.hidden && !e.target.closest('.qwrap')) close(false); });
+  paint();
+})();
 
 /* ---------- soundtrack ---------- */
 function fmtTime(s){ s=Math.round(s); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
