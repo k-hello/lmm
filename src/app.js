@@ -408,6 +408,7 @@ document.addEventListener('keydown',e=>{
 // Esc: cancel a drag in progress (restoring the state before it), otherwise clear the selection.
 document.addEventListener('keydown',e=>{
   if(e.key!=='Escape') return;
+  if(ctxOpen()){ e.preventDefault(); e.stopImmediatePropagation(); closeCtx(true); return; }
   if(dragCancel){ e.preventDefault(); e.stopImmediatePropagation(); const c = dragCancel; dragCancel = null; c(); return; }
   if(dragIdx>=0){ dragIdx=-1; clearDropMarks(); return; }
   if(!edF && selSet.size){ selSet.clear(); selAnchor = null; paintSel(); return; }
@@ -485,10 +486,12 @@ function moveFrame(from,to){
 }
 
 /* ---------- stage ---------- */
+// The tag at the top right of the preview says only what needs saying: a frame the app was unsure about,
+// or a frame changed by hand (corners moved, turned, added). Frames found automatically and confidently get no tag.
 function chipFor(f){
-  if(f.edited) return ['edited','Edited'];
-  if(f.conf<0.7) return ['check','Check'];
-  return ['ok','Auto'];
+  if(f.edited) return ['edited','Adjusted by hand','You changed this frame by hand (corners, turn or added frame). Find the frames again leaves it as it is.'];
+  if(f.conf<0.7) return ['check','Check corners','The app was not sure about this frame. Open Adjust corners (E) and check the four dots.'];
+  return null;
 }
 /* ---------- preview buffer: pre-decoded, downscaled bitmaps for smooth playback ---------- */
 // Playback draws ImageBitmaps (decoded once, at a proxy size) from a ring buffer around the playhead.
@@ -628,7 +631,17 @@ function pbNoteDraw(ms){
 function layoutStage(){
   const wrap = $('stageWrap'), cv = $('stage'); const aw = wrap.clientWidth; if(!aw) return;
   const o = outputSize(), asp = o.w/o.h;
-  const dw = Math.max(80, Math.min(aw, innerHeight*0.42*asp)), dh = dw/asp;
+  // Height: whatever is left in the window once the player, timeline and frame tools below the preview fit too
+  // (an open trim panel may scroll), never below 200 px (less only in very small windows).
+  let maxH = innerHeight*0.42;
+  const main = $('appmain'), card = wrap.closest('.card');
+  if(main && card && main.clientHeight){
+    const mr = main.getBoundingClientRect(), wr = wrap.getBoundingClientRect(), cr = card.getBoundingClientRect(), tp = $('trimPanel');
+    const tpH = (tp && !tp.hidden) ? tp.getBoundingClientRect().height+12 : 0;
+    const fit = main.clientHeight - (wr.top - mr.top + main.scrollTop) - (cr.bottom - wr.bottom - tpH) - 22;
+    maxH = Math.max(Math.min(innerHeight*0.56, fit), Math.min(innerHeight*0.32, 200));
+  }
+  const dw = Math.max(80, Math.min(aw, maxH*asp)), dh = dw/asp;
   cv.style.width = dw+'px'; cv.style.height = dh+'px';
   if(Math.abs(PB.cssW-dw)>1){ PB.cssW = dw; PB.autoStep = 0; }
   PB.lastAsp = asp;
@@ -652,7 +665,7 @@ function drawStage(){
   const cv = $('stage'), ctx = cv.getContext('2d');
   const f = frames[sel];
   clearTimeout(PB.refineT);
-  if(!f){ ctx.clearRect(0,0,cv.width,cv.height); $('tagN').textContent=''; $('tagS').textContent=''; updateTrimHead(); return; }
+  if(!f){ ctx.clearRect(0,0,cv.width,cv.height); $('tagN').textContent=''; $('tagS').textContent=''; $('tagS').hidden = true; updateTrimHead(); return; }
   const c = pbCtx();
   if(Math.abs(PB.lastAsp - c.o.w/c.o.h) > 1e-6) layoutStage();
   let src = 'full', e = null;
@@ -668,9 +681,9 @@ function drawStage(){
   const act = active(); const pos = act.indexOf(f);
   $('stage').setAttribute('aria-label','Frame '+(frames.indexOf(f)+1)+' of '+frames.length+(f.excluded?', left out':''));
   $('tagN').textContent = f.excluded ? 'Left out' : (pad(pos+1,act.length)+' / '+pad(act.length,act.length));
-  const [cls,label] = chipFor(f);
-  const t = $('tagS'); t.className = 'tag '+cls; t.textContent = label;
-  t.title = (f.notes||[]).join(', ');
+  const chip = chipFor(f), t = $('tagS');
+  t.hidden = !chip;
+  if(chip){ t.className = 'tag '+chip[0]; t.textContent = chip[1]; t.title = chip[2]+((f.notes&&f.notes.length)?' ('+f.notes.join(', ')+')':''); }
   updateTrimHead();
   $('aOut').title = $('aOut').ariaLabel = f.excluded ? 'Put back in the animation' : 'Leave out of the animation'; $('aOut').classList.toggle('on',!!f.excluded);
   pbKick();
@@ -684,7 +697,7 @@ function select(i,center){
 function refreshAll(centerInstant){
   if(PRJ) PRJ.touch();
   if(sel>=frames.length) sel = Math.max(0,frames.length-1);
-  buildStrip(); drawStage(); updateSummary();
+  buildStrip(); layoutStage(); drawStage(); updateSummary();
   if(centerInstant) updateStrip(true);
 }
 
@@ -811,13 +824,10 @@ function syncAudioPos(){
 }
 
 /* ---------- frame actions ---------- */
-$('aEarlier').onclick = ()=>moveFrame(sel,sel-1);
-$('aLater').onclick = ()=>moveFrame(sel,sel+1);
 $('aSelAll').onclick = selectAll;
 $('aUndo').onclick = ()=>undo(); $('aRedo').onclick = ()=>redo();
 $('aAdjust').onclick = ()=>{ if(frames[sel]) openEditor(sel); };
 function flipFrame(f){ f.rot=(f.rot+2)%4; f.edited=true; f.thumb=null; f.prev=null; blobCache.delete(f.id); }
-$('stFlip').onclick = ()=>{ const f=frames[sel]; if(!f) return; pushUndo(); flipFrame(f); refreshAll(); };
 // Frame-wide tools act on the selection, or on every frame when nothing is selected.
 function targetFrames(){ return selSet.size ? frames.filter(f=>selSet.has(f)) : frames.slice(); }
 $('aFlip').onclick = ()=>{
@@ -825,18 +835,182 @@ $('aFlip').onclick = ()=>{
   pushUndo(); list.forEach(flipFrame); refreshAll(true);
   setStatus(list.length+' frame'+(list.length===1?'':'s')+' turned upside down'+(selSet.size?'.':' (all frames).'));
 };
-$('aReverse').onclick = ()=>{
-  const cur = frames[sel], all = !selSet.size;
-  const idx = []; frames.forEach((f,i)=>{ if(all || selSet.has(f)) idx.push(i); });
+function reverseFrames(set, all){
+  const cur = frames[sel];
+  const idx = []; frames.forEach((f,i)=>{ if(all || set.has(f)) idx.push(i); });
   if(idx.length<2){ setStatus('Select at least two frames to reverse them.'); return; }
   pushUndo();
   const vals = idx.map(i=>frames[i]).reverse(); idx.forEach((i,k)=>{ frames[i] = vals[k]; });
   sel = Math.max(0,frames.indexOf(cur)); refreshAll(true);
   setStatus(idx.length+' frame'+(idx.length===1?'':'s')+' reversed'+(all?' (all frames).':'.'));
-};
+}
+$('aReverse').onclick = ()=>reverseFrames(selSet, !selSet.size);
 $('edFlip').onclick = ()=>{ pushUndo(); flipFrame(edF); drawEditorPreview(); };
-$('aRotate').onclick = ()=>{ const f=frames[sel]; if(!f) return; pushUndo(); f.rot=(f.rot+1)%4; f.edited=true; f.thumb=null; f.prev=null; refreshAll(); };
 $('aOut').onclick = ()=>{ const f=frames[sel]; if(!f) return; pushUndo(); f.excluded=!f.excluded; refreshAll(); };
+const plural = (n,w)=>n+' '+w+(n===1?'':'s');
+
+/* ---------- zoom on the preview: drives the Trim inset, so exports match what you see ---------- */
+// Zooming out shows the printed paper around the frame (negative inset, filled with paper colour where the photo ends).
+// Zooming in comes back to the normal framing; past that, Zoom in opens Adjust corners enlarged, for precise corners.
+const TRIM_DEF = 0.4;
+let zoomPend = null, zoomT = 0, zoomHinted = false;
+const trimNow = ()=> zoomPend!=null ? zoomPend : +$('sTrim').value;
+function updateZoomUi(v){
+  if(v==null) v = trimNow();
+  const z = $('vZoom'), out = v<0;
+  z.textContent = Math.round(100*(1-2*TRIM_DEF/100)/(1-2*v/100))+'%'; z.classList.toggle('out',out);
+  const tz = $('tagZ'); tz.hidden = !out; tz.textContent = out ? 'Paper showing, '+Math.abs(v).toFixed(1)+'%' : '';
+  $('aZoomOut').disabled = v <= +$('sTrim').min + 1e-6;
+  const zi = $('aZoomIn'), atDef = v >= TRIM_DEF - 1e-6;
+  const lab = atDef ? 'Zoom in: open Adjust corners enlarged, to place the corners precisely' : 'Zoom in: back towards the frame';
+  zi.title = lab+' (plus key)'; zi.setAttribute('aria-label', lab);
+}
+function setTrimSoon(v){
+  const el = $('sTrim'); v = Math.max(+el.min, Math.min(+el.max, Math.round(v*10)/10));
+  if(v===trimNow()) return;
+  zoomPend = v; updateZoomUi(v);
+  const cur = +el.value, sc = (1-2*cur/100)/(1-2*v/100), cv = $('stage');
+  cv.style.transform = (!playing && Math.abs(sc-1)>1e-3) ? 'scale('+sc.toFixed(4)+')' : ''; // instant feedback; the real render follows when the wheel rests
+  clearTimeout(zoomT); zoomT = setTimeout(commitZoom, 220);
+}
+function commitZoom(){
+  clearTimeout(zoomT); zoomT = 0;
+  const v = zoomPend; zoomPend = null; $('stage').style.transform = '';
+  if(v==null) return;
+  const el = $('sTrim');
+  if(+el.value!==v){ el.value = v; el.dispatchEvent(new Event('input',{bubbles:true})); } else updateZoomUi();
+}
+function zoomBy(d){ // d < 0 zooms out
+  if(!frames.length) return;
+  const v = trimNow(), top = Math.max(TRIM_DEF, +$('sTrim').value);
+  if(d>0 && v>=top-1e-6){ if(!zoomHinted){ zoomHinted = true; setStatus('To look closer, use Zoom in or Adjust corners (E): the photo opens enlarged so you can place the corners precisely.'); } return; }
+  setTrimSoon(d>0 ? Math.min(top, v+d) : v+d);
+}
+$('aZoomOut').onclick = ()=>zoomBy(-2);
+$('aZoomIn').onclick = ()=>{
+  if(!frames.length) return;
+  if(trimNow() < TRIM_DEF-1e-6){ setTrimSoon(Math.min(TRIM_DEF, trimNow()+2)); return; }
+  commitZoom(); openEditor(sel,{zoom:2.5});
+};
+$('stageWrap').addEventListener('wheel',e=>{
+  if(!frames.length || e.ctrlKey) return;
+  e.preventDefault();
+  const px = e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1);
+  if(!px) return;
+  zoomBy(-(px/100)*(e.shiftKey?0.2:1)); // one wheel notch: 1% of the frame
+},{passive:false});
+// Anything else you do (export, settings, keys) first applies a zoom still waiting for the wheel to rest.
+document.addEventListener('pointerdown',e=>{ if(zoomPend!=null && !(e.target.closest && e.target.closest('#stageWrap,.zoomgrp'))) commitZoom(); },true);
+document.addEventListener('keydown',()=>{ if(zoomPend!=null) commitZoom(); },true);
+
+/* ---------- right-click menu on the frames selected on the timeline ---------- */
+const CM = { list:[], back:null };
+function copyFrame(f){ return Object.assign({}, f, { id:nextId++, corners:f.corners.map(p=>p.slice()), auto:f.auto ? f.auto.map(p=>p.slice()) : f.auto, notes:(f.notes||[]).slice(), thumb:null, prev:null }); }
+function canShift(set,d){
+  for(let i=0;i<frames.length;i++){ const j = i+d; if(set.has(frames[i]) && j>=0 && j<frames.length && !set.has(frames[j])) return true; }
+  return false;
+}
+function shiftFrames(set,d){ // moves every chosen frame one place; a block moves together
+  const n = frames.length, sw = (i,j)=>{ const t = frames[i]; frames[i] = frames[j]; frames[j] = t; };
+  if(d<0){ for(let i=1;i<n;i++) if(set.has(frames[i]) && !set.has(frames[i-1])) sw(i,i-1); }
+  else { for(let i=n-2;i>=0;i--) if(set.has(frames[i]) && !set.has(frames[i+1])) sw(i,i+1); }
+}
+// Duplicate: each run of chosen frames is copied right after itself (one frame: held twice as long; a run: repeated).
+// The copies point at the same photo, so they add no disk space, and they are saved and exported like any other frame.
+function duplicateFrames(list){
+  const set = new Set(list), out = [], copies = [];
+  for(let i=0;i<frames.length;){
+    if(!set.has(frames[i])){ out.push(frames[i++]); continue; }
+    const run = []; while(i<frames.length && set.has(frames[i])) run.push(frames[i++]);
+    const cp = run.map(copyFrame); out.push(...run,...cp); copies.push(...cp);
+  }
+  pushUndo(); frames.splice(0,frames.length,...out);
+  const hadSel = selSet.size>0; selSet.clear(); if(hadSel) copies.forEach(f=>selSet.add(f));
+  sel = frames.indexOf(copies[0]); refreshAll(true);
+  setStatus(plural(copies.length,'frame')+' duplicated. The copies use the same photo, so they take no extra space.');
+}
+function deleteFrames(list){
+  const set = new Set(list), cur = frames[sel], first = Math.min(...list.map(f=>frames.indexOf(f)));
+  pushUndo();
+  list.forEach(f=>{ blobCache.delete(f.id); selSet.delete(f); });
+  frames.splice(0,frames.length,...frames.filter(f=>!set.has(f)));
+  sel = set.has(cur) ? Math.max(0,Math.min(first,frames.length-1)) : Math.max(0,frames.indexOf(cur));
+  refreshAll(true);
+  setStatus(plural(list.length,'frame')+' deleted. Ctrl+Z brings '+(list.length===1?'it':'them')+' back.');
+}
+function ctxOpen(){ return !$('tlMenu').hidden; }
+function openCtx(x,y,list,back){
+  if(playing) pause();
+  commitZoom();
+  CM.list = list; CM.back = back || null; CM.top = $('appmain').scrollTop;
+  const m = $('tlMenu'), n = list.length, set = new Set(list);
+  $('tlMenuHead').textContent = n===1 ? 'Frame '+(frames.indexOf(list[0])+1)+' of '+frames.length : n+' frames selected';
+  $('cmAdjust').disabled = n!==1;
+  $('cmRev').disabled = n<2;
+  $('cmEarlier').disabled = !canShift(set,-1); $('cmLater').disabled = !canShift(set,1);
+  $('cmHide').querySelector('span').textContent = list.every(f=>f.excluded) ? 'Show again (put back in)' : 'Hide (leave out)';
+  m.style.left = '0px'; m.style.top = '0px'; m.hidden = false;
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(6,Math.min(x, innerWidth-r.width-6))+'px';
+  m.style.top = Math.max(6,Math.min(y, innerHeight-r.height-6))+'px';
+  const first = [...m.querySelectorAll('button')].find(b=>!b.disabled); if(first) first.focus();
+}
+function focusActiveTl(){ const el = $('strip').children[sel]; if(el && !edF) try{ el.focus({preventScroll:true}); }catch(_){} }
+function closeCtx(refocus){
+  const m = $('tlMenu'); if(m.hidden) return;
+  m.hidden = true;
+  if(refocus){ if(CM.back && document.contains(CM.back)) try{ CM.back.focus({preventScroll:true}); }catch(_){} else focusActiveTl(); }
+}
+function cmDo(fn){
+  const list = CM.list.filter(f=>frames.includes(f)); closeCtx(true);
+  if(!list.length) return;
+  fn(list); if(!edF) focusActiveTl();
+}
+$('cmAdjust').onclick = ()=>cmDo(l=>openEditor(frames.indexOf(l[0])));
+$('cmFlip').onclick = ()=>cmDo(l=>{ pushUndo(); l.forEach(flipFrame); refreshAll(true); setStatus(plural(l.length,'frame')+' turned upside down.'); });
+$('cmEarlier').onclick = ()=>cmDo(l=>{ const cur = frames[sel]; pushUndo(); shiftFrames(new Set(l),-1); sel = frames.indexOf(cur); refreshAll(true); });
+$('cmLater').onclick = ()=>cmDo(l=>{ const cur = frames[sel]; pushUndo(); shiftFrames(new Set(l),1); sel = frames.indexOf(cur); refreshAll(true); });
+$('cmRev').onclick = ()=>cmDo(l=>reverseFrames(new Set(l),false));
+$('cmDup').onclick = ()=>cmDo(duplicateFrames);
+$('cmDel').onclick = ()=>cmDo(deleteFrames);
+$('cmHide').onclick = ()=>cmDo(l=>{
+  const back = l.every(f=>f.excluded); pushUndo(); l.forEach(f=>{ f.excluded = !back; }); refreshAll(true);
+  setStatus(plural(l.length,'frame')+(back?' put back in the animation.':' hidden. They stay on the timeline, greyed out, and are left out of the video.'));
+});
+// Right-click a frame: the menu acts on the selection if that frame is part of it, otherwise on that frame alone.
+$('strip').addEventListener('contextmenu',e=>{
+  const el = e.target.closest && e.target.closest('.tl'); if(!el) return;
+  e.preventDefault();
+  const i = +el.dataset.i, f = frames[i]; if(!f) return;
+  let list;
+  if(selSet.size && selSet.has(f)) list = frames.filter(x=>selSet.has(x));
+  else { if(selSet.size){ selSet.clear(); paintSel(); } if(playing) pause(); select(i,true); list = [f]; }
+  openCtx(e.clientX, e.clientY, list, $('strip').children[frames.indexOf(f)] || null);
+});
+// Keyboard: the context-menu key or Shift+F10 opens the same menu for the selection, or the current frame.
+document.addEventListener('keydown',e=>{
+  if(!(e.key==='ContextMenu' || (e.key==='F10' && e.shiftKey))) return;
+  if(document.body.dataset.view!=='asm' || edF || !frames.length || ctxOpen()) return;
+  const t = e.target, tag = (t && t.tagName) || '';
+  if(/INPUT|SELECT|TEXTAREA/.test(tag) || document.querySelector('.askov,.modal.open')) return;
+  e.preventDefault();
+  const onTl = t && t.closest && t.closest('#strip .tl');
+  if(onTl && frames[+onTl.dataset.i] && !(selSet.size && selSet.has(frames[+onTl.dataset.i]))){ selSet.clear(); paintSel(); select(+onTl.dataset.i,true); }
+  const list = selSet.size ? frames.filter(x=>selSet.has(x)) : [frames[sel]];
+  const el = $('strip').children[frames.indexOf(list[0])] || $('strip');
+  const r = el.getBoundingClientRect();
+  openCtx(r.left + r.width/2, r.top + r.height/2, list, el);
+});
+$('tlMenu').addEventListener('keydown',e=>{
+  const items = [...$('tlMenu').querySelectorAll('button:not(:disabled)')], i = items.indexOf(document.activeElement);
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); e.stopPropagation(); if(items.length) items[(i+(e.key==='ArrowDown'?1:items.length-1)+items.length)%items.length].focus(); }
+  else if(e.key==='Home'||e.key==='End'){ e.preventDefault(); e.stopPropagation(); if(items.length) items[e.key==='Home'?0:items.length-1].focus(); }
+  else if(e.key==='Tab'){ e.preventDefault(); closeCtx(true); }
+  else if(e.key!=='Escape' && e.key!=='Enter' && e.key!==' '){ e.stopPropagation(); }
+});
+document.addEventListener('pointerdown',e=>{ if(ctxOpen() && !(e.target.closest && e.target.closest('#tlMenu'))) closeCtx(false); },true);
+addEventListener('resize',()=>closeCtx(false));
+$('appmain').addEventListener('scroll',()=>{ if(ctxOpen() && Math.abs($('appmain').scrollTop-CM.top)>24) closeCtx(false); },{passive:true});
 
 /* ---------- inputs ---------- */
 ['btnFolder','btnFolder2'].forEach(id=>$(id).onclick=()=>$('inFolder').click());
@@ -887,15 +1061,19 @@ function settingsChanged(){ resetCanvases(); refreshAll(true); }
 seg('segOrient',v=>{ S.orient=v; settingsChanged(); });
 seg('segRes',v=>{ S.res=v; settingsChanged(); });
 ['sAspect','sTurn','sFmt','sPrefix'].forEach(id=>$(id).addEventListener('input',settingsChanged));
-$('sTrim').addEventListener('input',()=>{ const v=+$('sTrim').value; $('vTrim').textContent = v===0 ? 'none' : Math.abs(v).toFixed(1)+'% '+(v>0?'in':'out'); settingsChanged(); });
+$('sTrim').addEventListener('input',()=>{ const v=+$('sTrim').value; if(zoomPend!=null){ zoomPend = null; clearTimeout(zoomT); $('stage').style.transform=''; } $('vTrim').textContent = v===0 ? 'none' : Math.abs(v).toFixed(1)+'% '+(v>0?'in':'out'); updateZoomUi(v); settingsChanged(); });
 $('sSens').addEventListener('input',()=>{ $('vSens').textContent=(+$('sSens').value).toFixed(2); });
 makeKnob($('kTrim'),$('sTrim'),{label:'Trim the edges. Turn right to cut into the frame, left to show beyond it. Double-click to reset.'});
-makeKnob($('kFps'),$('sFps'),{label:'Playback speed in frames per second'});
+makeKnob($('kFps'),$('sFps'),{label:'Speed, frames per second'});
+updateZoomUi();
 makeKnob($('kSens'),$('sSens'),{label:'Edge detection sensitivity'});
 $('sFps').addEventListener('input',()=>{ $('vFps').textContent=$('sFps').value+' fps'; updateSummary(); updateAudioHint(); });
 $('sSort').addEventListener('change',()=>{ sortFrames(); refreshAll(true); });
 $('btnRedetect').onclick = async ()=>{
-  const todo = photos.filter(p=>!frames.some(f=>f.photo===p && f.edited));
+  // Photos with frames changed by hand, or with duplicated frames (two frames sharing one spot on the sheet), are left as they are.
+  const dupd = new Set(), seen = new Set();
+  frames.forEach(f=>{ const k = f.photo.id+'|'+f.sheetIdx; if(seen.has(k)) dupd.add(f.photo); seen.add(k); });
+  const todo = photos.filter(p=>!dupd.has(p) && !frames.some(f=>f.photo===p && f.edited));
   if(!todo.length){ setStatus('Every photo has manual edits, so nothing was changed.'); return; }
   setBar('bar',0);
   for(let i=0;i<todo.length;i++){
@@ -911,7 +1089,7 @@ function updateSummary(){
   if(PRJ) PRJ.touch();
   const act = active(); const s = settings(); const o = outputSize();
   const check = act.filter(f=>f.conf<0.7 && !f.edited).length;
-  $('vRes').textContent = S.res==='auto' ? s.res+'p auto' : s.res+'p';
+  $('vRes').textContent = o.w+' \u00d7 '+o.h+(S.res==='auto'?' (auto)':'');
   const rg = rangeFrames(), ranged = rg.length!==act.length;
   $('summary').innerHTML = '<b>'+rg.length+'</b> frames'+(ranged?' (of '+act.length+')':'')+' &middot; <b>'+(rg.length/s.fps).toFixed(1)+' s</b> at '+s.fps+' fps &middot; <b>'+o.w+'&times;'+o.h+'</b>'+(check?' &middot; <b style="color:var(--yellow)">'+check+' to check</b>':'');
   $('ffcmd').textContent = 'ffmpeg -framerate '+s.fps+' -i '+s.prefix+'%0'+Math.max(3,String(rg.length||1).length)+'d.'+s.fmt+' -i music.mp3 -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest stopmotion.mp4';
@@ -924,9 +1102,11 @@ function updateSummary(){
 /* ---------- corner editor ---------- */
 let edF = null, edImg = null, edScale = 1, lastFocus = null;
 const SVGNS = 'http://www.w3.org/2000/svg';
-async function openEditor(i){
+async function openEditor(i,opt){
   const f = frames[i]; if(!f) return;
   if(playing) pause();
+  closeCtx(false); commitZoom();
+  setEdZoom(1);
   sel = i; edF = f; edImg = null;
   if(!$('editor').classList.contains('open')){ lastFocus = document.activeElement; }
   $('editor').classList.add('open'); document.body.style.overflow='hidden';
@@ -942,6 +1122,13 @@ async function openEditor(i){
     edImg = {data:full.data,width:full.width,height:full.height};
     edScale = full.width / f.photo.nw;
     buildOverlay(); drawEditorPreview();
+    if(opt && opt.zoom>1){ // open enlarged: the whole frame filling the view, or, when it already fills the photo, its top-left corner
+      const q = f.corners, xs = q.map(p=>p[0]/f.photo.nw), ys = q.map(p=>p[1]/f.photo.nh);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const fit = Math.min(4, 0.86/Math.max(x1-x0, y1-y0, 0.01));
+      if(fit>=1.3) setEdZoom(fit,null,null,[(x0+x1)/2,(y0+y1)/2]);
+      else setEdZoom(opt.zoom,null,null,[xs[0],ys[0]]);
+    }
   }catch(e){ $('edInfo').textContent='Could not open this photo.'; }
 }
 function clearOverlay(){ const s=$('stageBox').querySelector('svg'); if(s) s.remove(); $('handles').textContent=''; }
@@ -958,7 +1145,7 @@ function buildOverlay(){
     pg.addEventListener('click',()=>{ if(fr!==edF){ openEditor(idx); } });
     svg.appendChild(pg);
   });
-  $('stageBox').insertBefore(svg,$('handles'));
+  $('edInner').insertBefore(svg,$('handles'));
   const hb = $('handles');
   for(let i=0;i<4;i++){
     const h = document.createElement('div'); h.className='handle'; hb.appendChild(h);
@@ -1026,6 +1213,7 @@ function drawEditorPreview(){
   $('edExcl').textContent = edF.excluded?'Put back in':'Leave out';
 }
 function closeEditor(){
+  setEdZoom(1);
   $('editor').classList.remove('open'); document.body.style.overflow='';
   clearOverlay(); edF=null; edImg=null; refreshAll(true);
   if(lastFocus && lastFocus.focus){ try{ lastFocus.focus(); }catch(e){} }
@@ -1038,7 +1226,7 @@ $('edRot').onclick = ()=>{ pushUndo(); edF.rot=(edF.rot+1)%4; edF.edited=true; e
 $('edExcl').onclick = ()=>{ pushUndo(); edF.excluded=!edF.excluded; drawEditorPreview(); };
 $('edReset').onclick = async ()=>{
   const ph = edF.photo; const at = frames.indexOf(edF);
-  try{ const nf = await analysePhoto(ph); insertFramesFor(ph,nf); blobCache.clear(); const idx = frames.findIndex(x=>x.photo===ph); openEditor(idx>=0?idx:0); }catch(e){}
+  try{ const nf = await analysePhoto(ph); pushUndo(); insertFramesFor(ph,nf); blobCache.clear(); const idx = frames.findIndex(x=>x.photo===ph); openEditor(idx>=0?idx:0); }catch(e){}
 };
 $('edAdd').onclick = ()=>{
   const ph = edF.photo; const q = C.quadSize(edF.corners);
@@ -1054,7 +1242,44 @@ $('edDel').onclick = ()=>{
   if(!frames.length){ closeEditor(); return; }
   openEditor(Math.min(at,frames.length-1));
 };
-window.addEventListener('resize',()=>{ if(edF) placeOverlay(); });
+window.addEventListener('resize',()=>{ if(edF){ setEdZoom(1); placeOverlay(); } });
+// Zoom in the corner editor: the mouse wheel zooms around the pointer, +/- keys and the buttons around the middle,
+// dragging the photo (not a dot) pans. The view box keeps its size; the photo grows inside it and scrolls.
+let edZoom = 1, edBase = null;
+function setEdZoom(z,cx,cy,focus){
+  const box = $('stageBox'), cv = $('edStage');
+  z = Math.max(1,Math.min(8,Math.round(z*100)/100));
+  if(z===1){
+    edZoom = 1; edBase = null; box.classList.remove('zoomed'); box.style.width = box.style.height = ''; cv.style.width = cv.style.height = '';
+  } else {
+    const r = cv.getBoundingClientRect(); if(!r.width || !r.height) return;
+    if(!edBase){ edBase = { w:r.width, h:r.height }; }
+    const b0 = box.getBoundingClientRect();
+    const px = cx==null ? b0.width/2 : cx-b0.left, py = cy==null ? b0.height/2 : cy-b0.top;
+    const fx = focus ? focus[0] : (px + box.scrollLeft)/(edBase.w*edZoom), fy = focus ? focus[1] : (py + box.scrollTop)/(edBase.h*edZoom);
+    edZoom = z; box.classList.add('zoomed');
+    box.style.width = edBase.w+'px'; box.style.height = edBase.h+'px';
+    cv.style.width = (edBase.w*z)+'px'; cv.style.height = (edBase.h*z)+'px';
+    box.scrollLeft = fx*edBase.w*z - px; box.scrollTop = fy*edBase.h*z - py;
+  }
+  $('edZoomV').textContent = Math.round(edZoom*100)+'%';
+  $('edZoomOut').disabled = edZoom<=1; $('edZoomIn').disabled = edZoom>=8;
+}
+$('edZoomIn').onclick = ()=>setEdZoom(edZoom*1.5);
+$('edZoomOut').onclick = ()=>setEdZoom(edZoom/1.5);
+$('stageBox').addEventListener('wheel',e=>{
+  if(!edF || !edImg) return; e.preventDefault();
+  const px = e.deltaY*(e.deltaMode===1?33:e.deltaMode===2?400:1); if(!px) return;
+  setEdZoom(edZoom*Math.pow(1.0015,-px), e.clientX, e.clientY);
+},{passive:false});
+(function(){ // pan a zoomed photo by dragging it
+  const box = $('stageBox'); let pan = null;
+  box.addEventListener('pointerdown',e=>{ if(edZoom<=1 || e.button!==0 || e.target!==$('edStage')) return; pan = { x:e.clientX, y:e.clientY, l:box.scrollLeft, t:box.scrollTop, id:e.pointerId }; box.setPointerCapture(e.pointerId); box.style.cursor = 'grabbing'; });
+  box.addEventListener('pointermove',e=>{ if(!pan) return; box.scrollLeft = pan.l-(e.clientX-pan.x); box.scrollTop = pan.t-(e.clientY-pan.y); });
+  const end = ()=>{ if(!pan) return; try{ box.releasePointerCapture(pan.id); }catch(_){} pan = null; box.style.cursor = ''; };
+  box.addEventListener('pointerup',end); box.addEventListener('pointercancel',end);
+})();
+setEdZoom(1);
 
 /* ---------- keyboard ---------- */
 document.addEventListener('keydown',e=>{
@@ -1069,12 +1294,17 @@ document.addEventListener('keydown',e=>{
   const t = e.target, tag = t.tagName||'';
   if(/INPUT|SELECT|TEXTAREA/.test(tag) || t.isContentEditable) return;
   if(edF){
+    if(e.key==='+'||e.key==='='){ e.preventDefault(); setEdZoom(edZoom*1.5); return; }
+    if(e.key==='-'||e.key==='_'){ e.preventDefault(); setEdZoom(edZoom/1.5); return; }
+    if(e.key==='0'){ e.preventDefault(); setEdZoom(1); return; }
     if(e.key==='Escape') closeEditor();
     else if(e.key==='ArrowLeft') stepEditor(-1);
     else if(e.key==='ArrowRight') stepEditor(1);
     return;
   }
   if(document.body.dataset.view!=='asm' || e.ctrlKey || e.metaKey || e.altKey || !frames.length) return;
+  if(e.defaultPrevented && t.getAttribute && t.getAttribute('role')==='slider') return; // a knob or slider used the key
+  if(ctxOpen()) return;
   const k = e.key; let used = true;
   const halt = ()=>{ if(playing) pause(); };
   const extend = (d)=>{
@@ -1093,6 +1323,8 @@ document.addEventListener('keydown',e=>{
   else if(k==='.'){ if(!playing) select(sel+1,true); }
   else if(k==='i'||k==='I'){ if(e.shiftKey) trimClear('a'); else trimSet('a'); }
   else if(k==='o'||k==='O'){ if(e.shiftKey) trimClear('b'); else trimSet('b'); }
+  else if(k==='-'||k==='_'){ zoomBy(-2); }
+  else if(k==='+'||k==='='){ $('aZoomIn').click(); }
   else if(k==='Home'){ halt(); select(0,true); }
   else if(k==='End'){ halt(); select(frames.length-1,true); }
   else used = false;

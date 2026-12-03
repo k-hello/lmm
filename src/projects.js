@@ -245,7 +245,7 @@ function sanitizeSettings(o){
   const sel = (id,k)=>{ if(typeof o[k]==='string' && [...$(id).options].some(x=>x.value===o[k])) out[k] = o[k]; };
   sel('sAspect','aspect'); sel('sTurn','turn'); sel('sFmt','fmt'); sel('sSort','sort');
   const num = (k,lo,hi)=>{ if(isNum(o[k]) && o[k]>=lo && o[k]<=hi) out[k] = o[k]; };
-  num('trim',-12,12); num('sens',0.1,0.9); num('fps',1,25);
+  num('trim',-30,12); num('sens',0.1,0.9); num('fps',1,25);
   if(typeof o.prefix==='string' && o.prefix.length<=64 && !/[\\/:*?"<>|\u0000-\u001f]/.test(o.prefix)) out.prefix = o.prefix;
   for(const k of ['rin','rout']) if(o[k]===null || (Number.isInteger(o[k]) && o[k]>=0 && o[k]<100000)) out[k] = o[k];
   return out;
