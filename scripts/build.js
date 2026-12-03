@@ -27,6 +27,11 @@ if (mode === 'site') {
 
 let app = rd('src/app.js').replace('/*__PREP__*/', () => rd('src/prep.js')).replace('/*__PROJECTS__*/', () => rd('src/projects.js'));
 let html = rd('src/template.html');
+{ // Two elements with the same id break buttons silently (v1.0.3 bug): stop the build instead.
+  const ids = {}; for (const m of html.matchAll(/\bid="([^"{]+)"/g)) ids[m[1]] = (ids[m[1]] || 0) + 1;
+  const dup = Object.keys(ids).filter(k => ids[k] > 1);
+  if (dup.length) { console.error('Duplicate ids in template.html: ' + dup.join(', ')); process.exit(1); }
+}
 html = html.replace('/*__CORE__*/', () => rd('src/core.js'));
 html = html.replace('/*__DESKTOP__*/', () => (mode === 'desktop' ? rd('src/desktop.js') : ''));
 html = html.replace('/*__APP__*/', () => app);

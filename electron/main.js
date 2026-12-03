@@ -75,7 +75,7 @@ function setupUpdater() {
   autoUpdater.on('update-available', (i) => send({ state: 'available', version: i && i.version }));
   autoUpdater.on('update-not-available', () => { checking = false; send({ state: 'none' }); });
   autoUpdater.on('download-progress', (p) => send({ state: 'downloading', percent: p.percent }));
-  autoUpdater.on('update-downloaded', () => { checking = false; send({ state: 'ready' }); });
+  autoUpdater.on('update-downloaded', () => { checking = false; updateReady = true; send({ state: 'ready' }); });
   autoUpdater.on('error', () => { checking = false; send({ state: 'error' }); });
 }
 
@@ -90,6 +90,7 @@ function simulate() {
   }, 900);
 }
 
+let updateReady = false;
 function checkForUpdates() {
   if (checking) return;
   checking = true;
@@ -218,6 +219,8 @@ app.whenReady().then(() => {
   createWindow();
   // "Update automatically": check shortly after start, only when the switch is on.
   if (readSettings().autoUpdate) setTimeout(checkForUpdates, 4000);
+  // Also check every 6 hours while the app stays open, so long sessions still get fixes.
+  setInterval(() => { if (readSettings().autoUpdate && !updateReady) checkForUpdates(); }, 6 * 60 * 60 * 1000);
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.on('window-all-closed', () => app.quit());

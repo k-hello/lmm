@@ -823,7 +823,7 @@ function updateSummary(){
   $('btnVideo').disabled = !act.length || !('VideoEncoder' in window);
   updateTrimPanel();
   $('btnVideo').title = ('VideoEncoder' in window) ? '' : 'Use Chrome or Edge to make the MP4 here';
-  $('btnZip').disabled = !act.length; if($('btnFolder')) $('btnFolder').disabled = !act.length;
+  $('btnZip').disabled = !act.length; if($('btnSaveDir')) $('btnSaveDir').disabled = !act.length;
 }
 
 /* ---------- corner editor ---------- */
@@ -1170,7 +1170,7 @@ function zipStream(write){
   };
 }
 function exportBusy(on){
-  ['btnZip','btnVideo','btnFolder'].forEach(id=>{ const b=$(id); if(b) b.disabled = on || !active().length; });
+  ['btnZip','btnVideo','btnSaveDir'].forEach(id=>{ const b=$(id); if(b) b.disabled = on || !active().length; });
   const c = $('btnCancelExp'); if(c){ c.hidden = !on; c.disabled = false; }
   if(on){ exportAbort = false; if(playing) pause(); }
 }
@@ -1225,7 +1225,7 @@ $('btnZip').onclick = async ()=>{
   exportBusy(false); updateSummary();
 };
 // Each frame saved as its own file in a new folder, written one by one. No zip.
-$('btnFolder').onclick = async ()=>{
+$('btnSaveDir').onclick = async ()=>{
   if(!active().length) return;
   exportBusy(true);
   const s = settings(), D = window.lmmDesktop && window.lmmDesktop.out;
