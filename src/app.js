@@ -141,13 +141,24 @@ async function pdfToFiles(file,onPage){
   }
   doc.destroy(); return out;
 }
-async function decodeFile(file, maxSide){
+// Export reuses two canvases instead of creating one per photo: Chromium frees canvas memory late,
+// and a new full-size canvas per photo ran laptops out of memory after about 200 photos.
+const workCv = {};
+function workCanvas(key,w,h,read){
+  let c = workCv[key];
+  if(!c){ c = document.createElement('canvas'); c._ctx = c.getContext('2d', read?{willReadFrequently:true}:undefined); workCv[key] = c; }
+  if(c.width!==w) c.width = w; if(c.height!==h) c.height = h;
+  return c;
+}
+function releaseWork(){ for(const k in workCv){ workCv[k].width = 1; workCv[k].height = 1; } }
+async function decodeFile(file, maxSide, frac, reuse){
   const bmp = await toBitmap(file);
   const nw = bmp.width, nh = bmp.height;
-  const s = Math.min(1, maxSide/Math.max(nw,nh));
-  const w = Math.round(nw*s), h = Math.round(nh*s);
-  const c = document.createElement('canvas'); c.width=w; c.height=h;
-  const ctx = c.getContext('2d',{willReadFrequently:true});
+  const s = Math.min(1, maxSide/Math.max(nw,nh), frac||1);
+  const w = Math.max(1,Math.round(nw*s)), h = Math.max(1,Math.round(nh*s));
+  let c, ctx;
+  if(reuse){ c = workCanvas('dec',w,h,true); ctx = c._ctx; ctx.clearRect(0,0,w,h); }
+  else { c = document.createElement('canvas'); c.width=w; c.height=h; ctx = c.getContext('2d',{willReadFrequently:true}); }
   ctx.imageSmoothingQuality='high';
   ctx.drawImage(bmp,0,0,w,h); if(bmp.close) bmp.close();
   const id = ctx.getImageData(0,0,w,h);
@@ -812,7 +823,7 @@ function updateSummary(){
   $('btnVideo').disabled = !act.length || !('VideoEncoder' in window);
   updateTrimPanel();
   $('btnVideo').title = ('VideoEncoder' in window) ? '' : 'Use Chrome or Edge to make the MP4 here';
-  $('btnZip').disabled = !act.length;
+  $('btnZip').disabled = !act.length; if($('btnFolder')) $('btnFolder').disabled = !act.length;
 }
 
 /* ---------- corner editor ---------- */
@@ -1095,7 +1106,80 @@ async function renderFrameBlob(full, f, o, fmt, trim){
     const ds = C.downscale(src, Math.max(src.width,src.height)/fl);
     cs = cs.map(p=>[p[0]*ds.scale,p[1]*ds.scale]); src = {data:ds.data,width:ds.width,height:ds.height};
   }
-  return toBlob(canvasFrom(C.warpQuad(src, C.rotateCorners(cs,k), o.w, o.h, trim)), fmt);
+  const img = C.warpQuad(src, C.rotateCorners(cs,k), o.w, o.h, trim);
+  const c = workCanvas('out', img.width, img.height, false);
+  c._ctx.putImageData(new ImageData(img.data,img.width,img.height),0,0);
+  return toBlob(c, fmt);
+}
+// How much of the photo's resolution the export needs: about 1.6x the output, never more than the photo.
+function decodeFrac(ph,o){
+  let need = 0;
+  for(const f of frames){ if(f.photo!==ph || f.excluded) continue; const q = C.quadSize(f.corners); need = Math.max(need, 1.6*Math.max(o.w,o.h)/Math.max(1,Math.max(q.w,q.h))); }
+  return Math.min(1, need||1);
+}
+let exportAbort = false;
+const abortErr = ()=>{ const e = new Error('cancelled'); e.code = 'cancelled'; return e; };
+// Renders the frames one at a time, in order, and hands each to onFrame. Nothing is kept in memory.
+async function renderEach(onFrame, label){
+  const act = rangeFrames(), s = settings(), o = outputSize();
+  let lastPh = null, full = null;
+  try{
+    for(let i=0;i<act.length;i++){
+      if(exportAbort) throw abortErr();
+      const f = act[i];
+      $('status2').textContent = (label||'Rendering frame')+' '+(i+1)+' of '+act.length+' ('+o.w+'x'+o.h+')';
+      setBar('bar2', i/act.length);
+      if(f.photo!==lastPh){
+        full = null;
+        try{ full = await decodeFile(f.photo.file, MAXDEC, decodeFrac(f.photo,o), true); }
+        catch(err){
+          // Original moved, deleted or locked: use the copy saved with the project and keep it for next time.
+          const copy = PRJ && PRJ.photoCopy ? await PRJ.photoCopy(f.photo) : null;
+          if(!copy) throw new Error('Could not read '+(f.photo.name||'a photo')+'. Was it moved or deleted? Put it back, or add the photos again.');
+          f.photo.file = copy; full = await decodeFile(copy, MAXDEC, decodeFrac(f.photo,o), true);
+        }
+        lastPh = f.photo;
+      }
+      const blob = await renderFrameBlob(full,f,o,s.fmt,s.trim);
+      await onFrame(blob,i,act.length);
+      await sleep(i%8===7 ? 20 : 0);
+    }
+  } finally { full = null; releaseWork(); }
+  setBar('bar2',1);
+  return act.length;
+}
+function frameName(i,n){ return settings().prefix+pad(i+1,n)+'.'+settings().fmt; }
+// Zip written as it goes: each frame is added and dropped; only the small index is kept until the end.
+function zipStream(write){
+  const enc = new TextEncoder(), central = []; let offset = 0, count = 0;
+  const u16 = (v)=>new Uint8Array([v&255,(v>>8)&255]);
+  const u32 = (v)=>new Uint8Array([v&255,(v>>8)&255,(v>>16)&255,(v>>>24)&255]);
+  const cat = (...a)=>{ let n=0; a.forEach(x=>n+=x.length); const o=new Uint8Array(n); let p=0; a.forEach(x=>{o.set(x,p);p+=x.length;}); return o; };
+  return {
+    async add(name,data){
+      const nm = enc.encode(name), crc = C.crc32(data), size = data.length;
+      const local = cat(u32(0x04034b50),u16(20),u16(0x0800),u16(0),u16(0),u16(0x21),u32(crc),u32(size),u32(size),u16(nm.length),u16(0),nm);
+      await write(local); await write(data);
+      central.push(cat(u32(0x02014b50),u16(20),u16(20),u16(0x0800),u16(0),u16(0),u16(0x21),u32(crc),u32(size),u32(size),u16(nm.length),u16(0),u16(0),u16(0),u16(0),u32(0),u32(offset),nm));
+      offset += local.length + size; count++;
+    },
+    async end(){
+      let cd = 0; central.forEach(c=>cd+=c.length);
+      await write(cat(...central, u32(0x06054b50),u16(0),u16(0),u16(count),u16(count),u32(cd),u32(offset),u16(0)));
+    }
+  };
+}
+function exportBusy(on){
+  ['btnZip','btnVideo','btnFolder'].forEach(id=>{ const b=$(id); if(b) b.disabled = on || !active().length; });
+  const c = $('btnCancelExp'); if(c){ c.hidden = !on; c.disabled = false; }
+  if(on){ exportAbort = false; if(playing) pause(); }
+}
+function exportFail(e, what){
+  setBar('bar2',null);
+  if(e && e.code==='cancelled'){ $('status2').textContent = 'Export cancelled.'+(e.saved?' '+e.saved:''); return; }
+  if(e && e.code==='declined'){ $('status2').textContent = 'Save cancelled.'; return; }
+  const m = (e&&e.message)||String(e);
+  $('status2').textContent = what+' failed: '+(/memory/i.test(m) ? 'the computer ran out of memory. Close other apps, or pick a smaller output size, then try again. Your project is saved.' : m);
 }
 async function buildFrames(){
   const act = rangeFrames(); const s = settings(); const o = outputSize();
@@ -1115,20 +1199,55 @@ async function buildFrames(){
 }
 $('btnZip').onclick = async ()=>{
   if(!active().length) return;
-  $('btnZip').disabled = true; $('btnVideo').disabled = true; if(playing) pause();
+  exportBusy(true);
+  const s = settings(), D = window.lmmDesktop && window.lmmDesktop.out;
+  let h = null, ok = false;
   try{
-    const s = settings();
-    const blobs = await buildFrames();
-    $('status2').textContent = 'Packing the zip...';
-    const files = [];
-    for(let i=0;i<blobs.length;i++) files.push({name:s.prefix+pad(i+1,blobs.length)+'.'+s.fmt, data:new Uint8Array(await blobs[i].arrayBuffer())});
-    const zip = new Blob(C.zipParts(files),{type:'application/zip'});
+    let n;
+    if(D){
+      const r = await D.openFile('frames_'+s.fps+'fps.zip'); if(!r || !r.ok){ const e=new Error('declined'); e.code='declined'; throw e; }
+      h = r.handle;
+      const z = zipStream((u8)=>D.append(h,u8));
+      n = await renderEach(async (blob,i,N)=>{ await z.add(frameName(i,N), new Uint8Array(await blob.arrayBuffer())); }, 'Rendering frame');
+      $('status2').textContent = 'Packing the zip...'; await z.end();
+      ok = true; await D.end(h,true);
+      $('status2').textContent = 'Zip ready: '+n+' numbered frames.';
+    } else {
+      const parts = [];
+      const z = zipStream(async (u8)=>{ parts.push(new Blob([u8])); });
+      n = await renderEach(async (blob,i,N)=>{ await z.add(frameName(i,N), new Uint8Array(await blob.arrayBuffer())); });
+      $('status2').textContent = 'Packing the zip...'; await z.end();
+      setBar('bar2',null); await saveFile('frames_'+s.fps+'fps.zip', new Blob(parts,{type:'application/zip'}));
+      $('status2').textContent = 'Zip ready: '+n+' numbered frames.';
+    }
     setBar('bar2',null);
-    await saveFile('frames_'+s.fps+'fps.zip', zip);
-    $('status2').textContent = 'Zip ready: '+blobs.length+' numbered frames.';
-  }catch(e){ setBar('bar2',null); $('status2').textContent = (e&&e.code==='declined')?'Save cancelled.':'Export failed: '+((e&&e.message)||e); }
-  updateSummary();
+  }catch(e){ if(h!=null && !ok){ try{ await D.end(h,false); }catch(_){} } exportFail(e,'Export'); }
+  exportBusy(false); updateSummary();
 };
+// Each frame saved as its own file in a new folder, written one by one. No zip.
+$('btnFolder').onclick = async ()=>{
+  if(!active().length) return;
+  exportBusy(true);
+  const s = settings(), D = window.lmmDesktop && window.lmmDesktop.out;
+  const sub = 'frames '+s.fps+'fps '+new Date().toISOString().slice(0,16).replace('T',' ').replace(':','.');
+  let written = 0, where = '';
+  try{
+    let writeOne;
+    if(D){
+      const r = await D.pickFolder(sub); if(!r || !r.ok){ const e=new Error('declined'); e.code='declined'; throw e; }
+      where = r.dir; writeOne = async (name,blob)=>{ await D.write(r.handle,name,await blob.arrayBuffer()); };
+    } else if(window.showDirectoryPicker){
+      let root; try{ root = await window.showDirectoryPicker({mode:'readwrite'}); }catch(_){ const e=new Error('declined'); e.code='declined'; throw e; }
+      const dir = await root.getDirectoryHandle(sub,{create:true}); where = sub;
+      writeOne = async (name,blob)=>{ const fh = await dir.getFileHandle(name,{create:true}); const w = await fh.createWritable(); await w.write(blob); await w.close(); };
+    } else { $('status2').textContent = 'This browser cannot save to a folder. Use Download photos (.zip).'; exportBusy(false); return; }
+    await renderEach(async (blob,i,N)=>{ await writeOne(frameName(i,N),blob); written++; }, 'Rendering and saving frame');
+    setBar('bar2',null);
+    $('status2').textContent = 'Saved '+written+' numbered frames in '+where+'.';
+  }catch(e){ if(e && e.code==='cancelled' && written) e.saved = written+' frames were already saved in '+where+'.'; exportFail(e,'Export'); }
+  exportBusy(false); updateSummary();
+};
+$('btnCancelExp').onclick = ()=>{ exportAbort = true; $('btnCancelExp').disabled = true; };
 async function decodeAudio(file, fade, maxSeconds){
   const buf = await file.arrayBuffer();
   const ctx = new OfflineAudioContext(2,1,48000);
@@ -1148,11 +1267,14 @@ async function pickCodec(w,h,fps,bitrate){
 $('btnVideo').onclick = async ()=>{
   const act = active(); if(!act.length) return;
   if(!('VideoEncoder' in window) || !window.Mp4Muxer){ $('status2').textContent='This browser cannot make an MP4 here. Download the frames and use your video editor, or open this in Chrome or Edge.'; return; }
-  $('btnVideo').disabled = true; $('btnZip').disabled = true; if(playing) pause();
+  exportBusy(true);
+  const D = window.lmmDesktop && window.lmmDesktop.out; let vh = null, vok = false;
   try{
     const s = settings(); const o = outputSize();
     const W = o.w - (o.w%2), H = o.h - (o.h%2);
-    const blobs = await buildFrames();
+    const blobs = { length: rangeFrames().length };
+    const vname = 'stopmotion_'+s.fps+'fps_'+W+'x'+H+'.mp4';
+    if(D){ const r = await D.openFile(vname); if(!r || !r.ok){ const e=new Error('declined'); e.code='declined'; throw e; } vh = r.handle; }
     const bitrate = Math.round(Math.min(40e6, Math.max(6e6, W*H*s.fps*0.45)));
     const codec = await pickCodec(W,H,s.fps,bitrate);
     if(!codec) throw new Error('No H.264 encoder for '+W+'x'+H+'. Try a lower quality.');
@@ -1172,15 +1294,13 @@ $('btnVideo').onclick = async ()=>{
     const venc = new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m), error:e=>{encErr=e;}});
     venc.configure({codec,width:W,height:H,bitrate,framerate:s.fps});
     const us = 1e6/s.fps; setBar('bar2',0);
-    for(let i=0;i<blobs.length;i++){
+    await renderEach(async (blob,i)=>{
       if(encErr) throw encErr;
-      $('status2').textContent = 'Encoding video: frame '+(i+1)+' of '+blobs.length;
-      const bmp = await createImageBitmap(blobs[i]);
+      const bmp = await createImageBitmap(blob);
       const vf = new VideoFrame(bmp,{timestamp:Math.round(i*us),duration:Math.round(us)});
       venc.encode(vf,{keyFrame:i%Math.max(1,s.fps)===0}); vf.close(); bmp.close();
-      while(venc.encodeQueueSize>6) await sleep(4);
-      setBar('bar2',(i+1)/blobs.length);
-    }
+      while(venc.encodeQueueSize>4) await sleep(4);
+    }, 'Encoding video: frame');
     await venc.flush(); venc.close();
     if(audio){
       $('status2').textContent = 'Encoding the soundtrack...';
@@ -1198,10 +1318,11 @@ $('btnVideo').onclick = async ()=>{
     }
     if(encErr) throw encErr;
     muxer.finalize(); setBar('bar2',null);
-    await saveFile('stopmotion_'+s.fps+'fps_'+W+'x'+H+'.mp4', new Blob([target.buffer],{type:'video/mp4'}));
+    if(vh!=null){ const buf = new Uint8Array(target.buffer); for(let p=0;p<buf.length;p+=8<<20) await D.append(vh, buf.subarray(p,Math.min(buf.length,p+(8<<20))).slice()); vok = true; await D.end(vh,true); }
+    else await saveFile(vname, new Blob([target.buffer],{type:'video/mp4'}));
     $('status2').textContent = 'Video ready: '+blobs.length+' frames, '+dur.toFixed(1)+' s'+(audio?' with music'+(aCodec==='opus'?' (Opus audio. If your editor shows no sound, add the music there instead)':''):'')+'.';
-  }catch(e){ setBar('bar2',null); $('status2').textContent = (e&&e.code==='declined')?'Save cancelled.':'Video export failed: '+((e&&e.message)||e); }
-  updateSummary();
+  }catch(e){ if(vh!=null && !vok){ try{ await D.end(vh,false); }catch(_){} } exportFail(e,'Video export'); }
+  exportBusy(false); updateSummary();
 };
 
 

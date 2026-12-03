@@ -65,8 +65,11 @@ const webStore = {
   },
   async read(id,name){ const db = await idb(); const v = await reqp(db.transaction('files').objectStore('files').get(id+'/'+name)); return v || null; },
   async write(id,json,files,keep){
+    // Store real bytes, not a File handle: a handle breaks when the original photo is moved or deleted.
+    const data = {};
+    for(const n of Object.keys(files)) data[n] = new Blob([await files[n].arrayBuffer()], {type:files[n].type||'image/jpeg'});
     const db = await idb(), tx = db.transaction('files','readwrite'), st = tx.objectStore('files');
-    for(const n of Object.keys(files)) st.put(files[n], id+'/'+n);
+    for(const n of Object.keys(data)) st.put(data[n], id+'/'+n);
     if(keep){
       const c = st.openKeyCursor(range(id)), ok = new Set(keep.concat(['project.json']));
       c.onsuccess = ()=>{ const cur = c.result; if(!cur) return; if(!ok.has(String(cur.key).slice(id.length+1))) st.delete(cur.key); cur.continue(); };
@@ -298,5 +301,10 @@ function renderStrip(){
   if(frames.length && (!cur || !cur.id)) touch();
 })();
 
-return { touch, flush, names:(n)=>{ const r = []; for(let i=0;i<n;i++) r.push(genName()); return r; }, bad };
+// The project's own copy of a photo, used when the original file can no longer be read (moved or deleted).
+async function photoCopy(ph){
+  if(!cur) return null;
+  try{ await chain; const b = await store().read(cur.id,'p'+ph.id+'.jpg'); return b ? new File([b], ph.name||('p'+ph.id+'.jpg'), {type:'image/jpeg'}) : null; }catch(e){ return null; }
+}
+return { touch, flush, photoCopy, names:(n)=>{ const r = []; for(let i=0;i<n;i++) r.push(genName()); return r; }, bad };
 })();

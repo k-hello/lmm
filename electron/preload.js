@@ -16,6 +16,13 @@ contextBridge.exposeInMainWorld('lmmDesktop', {
   checkForUpdates: () => ipcRenderer.invoke('lmm:check'),
   restart: (hasWork) => ipcRenderer.invoke('lmm:restart', !!hasWork),
   saveFile: (name, data) => ipcRenderer.invoke('lmm:save-file', String(name), data),
+  out: {
+    pickFolder: (sub) => ipcRenderer.invoke('lmm:out-folder', String(sub)),
+    write: (h, name, data) => ipcRenderer.invoke('lmm:out-write', h, String(name), data),
+    openFile: (name) => ipcRenderer.invoke('lmm:out-file', String(name)),
+    append: (h, data) => ipcRenderer.invoke('lmm:out-append', h, data),
+    end: (h, ok) => ipcRenderer.invoke('lmm:out-end', h, !!ok),
+  },
   projects: {
     list: () => ipcRenderer.invoke('lmm:proj-list'),
     read: (id, name) => ipcRenderer.invoke('lmm:proj-read', String(id), String(name)),

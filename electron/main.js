@@ -162,6 +162,42 @@ ipcMain.handle('lmm:save-file', async (_e, name, data) => {
   return { saved: true, path: r.filePath };
 });
 
+/* ---------- streamed exports: frames go to disk one at a time ---------- */
+const outs = new Map(); let outSeq = 0;
+const cleanName = (n) => path.basename(String(n)).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 180) || 'export';
+function exportStart() { const s = readSettings(); return s.lastSaveDir && fs.existsSync(s.lastSaveDir) ? s.lastSaveDir : app.getPath('documents'); }
+const TEST_OUT = process.env.LMM_TEST_OUT_DIR; // automated tests only: skips the dialogs
+ipcMain.handle('lmm:out-folder', async (_e, sub) => {
+  const r = TEST_OUT ? { canceled: false, filePaths: [TEST_OUT] } : await dialog.showOpenDialog(win, { title: 'Choose where to save the frames', defaultPath: exportStart(), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false };
+  const base = r.filePaths[0]; const name = cleanName(sub);
+  let dir = path.join(base, name), k = 2;
+  while (fs.existsSync(dir)) dir = path.join(base, name + ' (' + (k++) + ')');
+  await fs.promises.mkdir(dir, { recursive: true });
+  writeSettings({ lastSaveDir: base });
+  const h = ++outSeq; outs.set(h, { dir }); return { ok: true, handle: h, dir };
+});
+ipcMain.handle('lmm:out-write', async (_e, h, name, data) => {
+  const o = outs.get(h); if (!o || !o.dir) throw new Error('Export folder is not open');
+  await fs.promises.writeFile(path.join(o.dir, cleanName(name)), Buffer.from(data)); return true;
+});
+ipcMain.handle('lmm:out-file', async (_e, name) => {
+  const r = TEST_OUT ? { canceled: false, filePath: path.join(TEST_OUT, cleanName(name)) } : await dialog.showSaveDialog(win, { defaultPath: path.join(exportStart(), cleanName(name)) });
+  if (r.canceled || !r.filePath) return { ok: false };
+  const fh = await fs.promises.open(r.filePath, 'w');
+  writeSettings({ lastSaveDir: path.dirname(r.filePath) });
+  const h = ++outSeq; outs.set(h, { fh, file: r.filePath }); return { ok: true, handle: h, file: r.filePath };
+});
+ipcMain.handle('lmm:out-append', async (_e, h, data) => {
+  const o = outs.get(h); if (!o || !o.fh) throw new Error('Export file is not open');
+  await o.fh.write(Buffer.from(data)); return true;
+});
+ipcMain.handle('lmm:out-end', async (_e, h, ok) => {
+  const o = outs.get(h); if (!o) return false; outs.delete(h);
+  if (o.fh) { await o.fh.close(); if (!ok) await fs.promises.rm(o.file, { force: true }); } // only removes the unfinished file this export created
+  return true;
+});
+
 /* ---------- app protocol: serves dist/desktop as lmm://app/ ---------- */
 function registerProtocol() {
   protocol.handle('lmm', (req) => {
@@ -174,6 +210,7 @@ function registerProtocol() {
   });
 }
 
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=4096');
 app.whenReady().then(() => {
   Menu.setApplicationMenu(null);
   registerProtocol();
