@@ -273,8 +273,17 @@ ipcMain.handle('lmm:out-append', async (_e, h, data) => {
   const o = outs.get(h); if (!o || !o.fh) throw new Error('Export file is not open');
   await o.fh.write(Buffer.from(data)); return true;
 });
+// Free bytes where an open export goes ({ free: null } when that cannot be found out; the page then never blocks). Tests can set LMM_TEST_FREE_BYTES (development runs only).
+ipcMain.handle('lmm:out-free', async (_e, h) => {
+  const t = process.env.LMM_TEST_FREE_BYTES;
+  if (!app.isPackaged && t !== undefined && t !== '') return { free: t === 'unknown' ? null : Number(t) };
+  const o = outs.get(h); if (!o) return { free: null };
+  try { const st = await fs.promises.statfs(o.dir || path.dirname(o.file)); const free = Number(st.bavail) * Number(st.bsize); return { free: isFinite(free) ? free : null }; }
+  catch (err) { return { free: null }; }
+});
 ipcMain.handle('lmm:out-end', async (_e, h, ok) => {
   const o = outs.get(h); if (!o) return false; outs.delete(h);
+  if (o.dir && !ok) { try { await fs.promises.rmdir(o.dir); } catch (err) {} } // the empty folder this export made; rmdir refuses when anything is inside
   if (o.fh) { await o.fh.close(); if (!ok) await fs.promises.rm(o.file, { force: true }); } // only removes the unfinished file this export created
   return true;
 });

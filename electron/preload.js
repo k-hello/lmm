@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('lmmDesktop', {
     openFile: (name) => ipcRenderer.invoke('lmm:out-file', String(name)),
     append: (h, data) => ipcRenderer.invoke('lmm:out-append', h, data),
     end: (h, ok) => ipcRenderer.invoke('lmm:out-end', h, !!ok),
+    freeSpace: (h) => ipcRenderer.invoke('lmm:out-free', h),
   },
   projects: {
     list: () => ipcRenderer.invoke('lmm:proj-list'),

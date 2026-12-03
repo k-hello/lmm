@@ -245,6 +245,49 @@ function askHeic(count){
   });
 }
 
+/* ---------- export: check there is room on the disk before starting ---------- */
+const fmtSize = (b)=>b>=1e9 ? (b/1e9).toFixed(1)+' GB' : Math.max(1,Math.round(b/1e6))+' MB';
+// Rough number of bytes an export will write: 'frames' for the folder and the zip, 'video' for the MP4.
+function exportEstimate(kind){
+  const n = rangeFrames().length, o = outputSize(), s = settings();
+  if(kind==='video'){
+    const W = o.w-(o.w%2), H = o.h-(o.h%2), dur = n/s.fps;
+    const bitrate = Math.min(40e6, Math.max(6e6, W*H*s.fps*0.45));
+    return Math.round(bitrate*dur/8*1.05 + (audioFile ? 192000*dur/8 : 0) + 1e6);
+  }
+  // Frames already rendered for this size tell us the real size; otherwise guess from the pixels.
+  let sum = 0, got = 0; for(const f of rangeFrames()){ const c = blobCache.get(f.id); if(c && c.blob && c.sig===frameSig(f,o,s)){ sum += c.blob.size; got++; } }
+  const per = (got ? sum/got*1.15 : (s.fmt==='jpg' ? o.w*o.h*0.5 : o.w*o.h*1.8)) + 300;
+  return Math.round(n*per + 1e5);
+}
+// Asks whether to go on when the disk looks too full. Cancel always; Continue only when the shortfall is small (or when the number is only a browser estimate).
+function askSpace(need, free, canContinue){
+  return new Promise(res=>{
+    const ov=document.createElement('div'); ov.className='askov'; ov.id='askSpace'; ov.setAttribute('role','alertdialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-labelledby','askT');
+    ov.innerHTML='<div class="askbox"><h2 id="askT">'+(canContinue?'The disk is nearly full':'Not enough free space')+'</h2>'
+      +'<p>This export needs about '+fmtSize(need)+' and there is about '+fmtSize(free)+' free. '
+      +(canContinue?'It may still fit, because the size above is an estimate. You can continue, or cancel and free up some space first.':'Free up some space or choose another place to save, then try again.')+'</p>'
+      +'<div class="row"><button type="button" class="no">Cancel</button>'+(canContinue?'<button type="button" class="go">Continue</button>':'')+'</div></div>';
+    const done=(v)=>{ document.removeEventListener('keydown',key,true); ov.remove(); res(v); };
+    const key=(e)=>{ if(e.key==='Escape'){ e.stopPropagation(); done(false); } };
+    ov.querySelector('.no').onclick=()=>done(false); if(canContinue) ov.querySelector('.go').onclick=()=>done(true);
+    document.addEventListener('keydown',key,true); document.body.appendChild(ov); (ov.querySelector('.go')||ov.querySelector('.no')).focus();
+  });
+}
+// true = go ahead. free: bytes free where the export goes, or null when that cannot be found out (then never block). viaBrowser: free is only the browser's storage estimate.
+async function spaceOk(kind, free, viaBrowser){
+  if(typeof free!=='number' || !isFinite(free) || free<0) return true;
+  const need = exportEstimate(kind);
+  if(free >= need*1.1 + 50e6) return true;
+  return askSpace(need, free, viaBrowser || free >= need*0.6);
+}
+async function browserFree(){
+  try{ if(navigator.storage && navigator.storage.estimate){ const e = await navigator.storage.estimate(); if(e && isFinite(e.quota) && isFinite(e.usage) && e.quota>0) return Math.max(0, e.quota-e.usage); } }catch(e){}
+  return null;
+}
+async function deskFree(D,h){ try{ const r = await D.freeSpace(h); return r && typeof r.free==='number' ? r.free : null; }catch(e){ return null; } }
+const spaceErr = ()=>{ const e = new Error('nospace'); e.code = 'nospace'; return e; };
+
 /* ---------- ingest ---------- */
 async function ingest(files){
   const pdfs = files.filter(isPdf); let pdfErr = '';
@@ -1215,6 +1258,7 @@ function exportFail(e, what){
   setBar('bar2',null);
   if(e && e.code==='cancelled'){ $('status2').textContent = 'Export cancelled.'+(e.saved?' '+e.saved:''); return; }
   if(e && e.code==='declined'){ $('status2').textContent = 'Save cancelled.'; return; }
+  if(e && e.code==='nospace'){ $('status2').textContent = 'Export cancelled: not enough free space on the disk. Nothing was saved.'; return; }
   const m = (e&&e.message)||String(e);
   $('status2').textContent = what+' failed: '+(/memory/i.test(m) ? 'the computer ran out of memory. Close other apps, or pick a smaller output size, then try again. Your project is saved.' : m);
 }
@@ -1244,12 +1288,14 @@ $('btnZip').onclick = async ()=>{
     if(D){
       const r = await D.openFile('frames_'+s.fps+'fps.zip'); if(!r || !r.ok){ const e=new Error('declined'); e.code='declined'; throw e; }
       h = r.handle;
+      if(!(await spaceOk('frames', await deskFree(D,h), false))) throw spaceErr();
       const z = zipStream((u8)=>D.append(h,u8));
       n = await renderEach(async (blob,i,N)=>{ await z.add(frameName(i,N), new Uint8Array(await blob.arrayBuffer())); }, 'Rendering frame');
       $('status2').textContent = 'Packing the zip...'; await z.end();
       ok = true; await D.end(h,true);
       $('status2').textContent = 'Zip ready: '+n+' numbered frames.';
     } else {
+      if(!(await spaceOk('frames', await browserFree(), true))) throw spaceErr();
       const parts = [];
       const z = zipStream(async (u8)=>{ parts.push(new Blob([u8])); });
       n = await renderEach(async (blob,i,N)=>{ await z.add(frameName(i,N), new Uint8Array(await blob.arrayBuffer())); });
@@ -1267,11 +1313,13 @@ $('btnSaveDir').onclick = async ()=>{
   exportBusy(true);
   const s = settings(), D = window.lmmDesktop && window.lmmDesktop.out;
   const sub = 'frames '+s.fps+'fps '+new Date().toISOString().slice(0,16).replace('T',' ').replace(':','.');
-  let written = 0, where = '';
+  let written = 0, where = '', fh = null;
   try{
     let writeOne;
     if(D){
       const r = await D.pickFolder(sub); if(!r || !r.ok){ const e=new Error('declined'); e.code='declined'; throw e; }
+      fh = r.handle;
+      if(!(await spaceOk('frames', await deskFree(D,fh), false))) throw spaceErr();
       where = r.dir; writeOne = async (name,blob)=>{ await D.write(r.handle,name,await blob.arrayBuffer()); };
     } else if(window.showDirectoryPicker){
       let root; try{ root = await window.showDirectoryPicker({mode:'readwrite'}); }catch(_){ const e=new Error('declined'); e.code='declined'; throw e; }
@@ -1281,7 +1329,7 @@ $('btnSaveDir').onclick = async ()=>{
     await renderEach(async (blob,i,N)=>{ await writeOne(frameName(i,N),blob); written++; }, 'Rendering and saving frame');
     setBar('bar2',null);
     $('status2').textContent = 'Saved '+written+' numbered frames in '+where+'.';
-  }catch(e){ if(e && e.code==='cancelled' && written) e.saved = written+' frames were already saved in '+where+'.'; exportFail(e,'Export'); }
+  }catch(e){ if(e && e.code==='nospace' && fh!=null){ try{ await D.end(fh,false); }catch(_){} } if(e && e.code==='cancelled' && written) e.saved = written+' frames were already saved in '+where+'.'; exportFail(e,'Export'); }
   exportBusy(false); updateSummary();
 };
 $('btnCancelExp').onclick = ()=>{ exportAbort = true; $('btnCancelExp').disabled = true; };
@@ -1311,7 +1359,8 @@ $('btnVideo').onclick = async ()=>{
     const W = o.w - (o.w%2), H = o.h - (o.h%2);
     const blobs = { length: rangeFrames().length };
     const vname = 'stopmotion_'+s.fps+'fps_'+W+'x'+H+'.mp4';
-    if(D){ const r = await D.openFile(vname); if(!r || !r.ok){ const e=new Error('declined'); e.code='declined'; throw e; } vh = r.handle; }
+    if(D){ const r = await D.openFile(vname); if(!r || !r.ok){ const e=new Error('declined'); e.code='declined'; throw e; } vh = r.handle; if(!(await spaceOk('video', await deskFree(D,vh), false))) throw spaceErr(); }
+    else if(!(await spaceOk('video', await browserFree(), true))) throw spaceErr();
     const bitrate = Math.round(Math.min(40e6, Math.max(6e6, W*H*s.fps*0.45)));
     const codec = await pickCodec(W,H,s.fps,bitrate);
     if(!codec) throw new Error('No H.264 encoder for '+W+'x'+H+'. Try a lower quality.');
