@@ -214,6 +214,37 @@ function insertFramesFor(ph, newFrames){
   frames.splice(at,0,...newFrames);
 }
 
+
+/* ---------- import: warn before slow work, allow cancel ---------- */
+let importCancel = false;
+(function(){
+  const st=document.createElement('style');
+  st.textContent='#toast .tcancel{pointer-events:auto;cursor:pointer;border:0;border-radius:99px;padding:8px 14px;font:800 13px var(--display);background:#241a10;color:var(--cream)}#toast .tcancel[hidden]{display:none}'
+    +'.askov{position:fixed;inset:0;z-index:120;background:rgba(10,8,6,.78);display:flex;align-items:center;justify-content:center;padding:16px}'
+    +'.askbox{background:var(--cream);color:#241a10;border-radius:22px;padding:22px 24px;width:min(460px,100%);box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 0 3px var(--yellow)}'
+    +'.askbox h2{margin:0 0 8px;font:800 19px var(--display)}.askbox p{margin:0 0 16px;font-size:14px;line-height:1.45;color:#4a3b2c}'
+    +'.askbox .row{display:flex;gap:10px;justify-content:flex-end}.askbox button{cursor:pointer;border:0;border-radius:99px;padding:10px 18px;font:800 14px var(--display)}'
+    +'.askbox .go{background:var(--yellow);color:#241a10}.askbox .no{background:#e4d9c3;color:#241a10}';
+  document.head.appendChild(st);
+  const t=$('toast'); const b=document.createElement('button'); b.type='button'; b.className='tcancel'; b.id='toastCancel'; b.textContent='Cancel'; b.hidden=true;
+  b.onclick=()=>{ importCancel=true; b.disabled=true; b.textContent='Stopping...'; };
+  t.appendChild(b);
+})();
+function importCancelBtn(on){ const b=$('toastCancel'); b.hidden=!on; b.disabled=false; b.textContent='Cancel'; }
+function askHeic(count){
+  return new Promise(res=>{
+    const mins = Math.max(1,Math.round(count/60));
+    const ov=document.createElement('div'); ov.className='askov'; ov.setAttribute('role','alertdialog'); ov.setAttribute('aria-modal','true'); ov.setAttribute('aria-labelledby','askT');
+    ov.innerHTML='<div class="askbox"><h2 id="askT">These photos are in iPhone format (HEIC)</h2>'
+      +'<p>'+count+' photo'+(count===1?'':'s')+' need converting to JPG first. This can take '+(mins<2?'a minute or so':'about '+mins+' minutes')+'. It all happens on this computer, and you can cancel at any time.</p>'
+      +'<div class="row"><button type="button" class="no">Cancel</button><button type="button" class="go">Convert</button></div></div>';
+    const done=(v)=>{ document.removeEventListener('keydown',key,true); ov.remove(); res(v); };
+    const key=(e)=>{ if(e.key==='Escape'){ e.stopPropagation(); done(false); } };
+    ov.querySelector('.no').onclick=()=>done(false); ov.querySelector('.go').onclick=()=>done(true);
+    document.addEventListener('keydown',key,true); document.body.appendChild(ov); ov.querySelector('.go').focus();
+  });
+}
+
 /* ---------- ingest ---------- */
 async function ingest(files){
   const pdfs = files.filter(isPdf); let pdfErr = '';
@@ -228,6 +259,9 @@ async function ingest(files){
   }
   files = files.filter(f=>IMG_RE.test(f.name) || /^image\//.test(f.type||''));
   if(!files.length){ setStatus('No supported files found. Use JPG, PNG, WebP, HEIC or PDF.'); notice.fail('No supported files found','Use JPG, PNG, WebP, HEIC or PDF.'); return; }
+  const heicCount = files.filter(f=>isHeic(f) && !heicCache.has(f)).length;
+  if(heicCount && !(await askHeic(heicCount))){ setStatus('Import cancelled. No photos were added.'); return; }
+  importCancel = false;
   const wasEmpty = frames.length===0;
   const n = files.length;
   const fresh = files.map(f=>({id:nextId++,file:f,name:(f.webkitRelativePath?f.webkitRelativePath.split('/').pop():f.name),time:f.lastModified||0,small:null,nw:0,nh:0}));
@@ -235,8 +269,10 @@ async function ingest(files){
   document.body.classList.add('compact');
   photos.push(...fresh);
   notice.start('Adding '+n+' photo'+(n===1?'':'s'),'Your photos stay on this computer.');
-  let failed = 0, lastErr = '';
+  let failed = 0, lastErr = '', stopped = false;
+  importCancelBtn(true);
   for(let i=0;i<fresh.length;i++){
+    if(importCancel){ stopped = true; photos = photos.filter(p=>!fresh.slice(i).includes(p)); break; }
     const heic = isHeic(fresh[i].file) && !heicCache.has(fresh[i].file);
     notice.update((heic?'Converting iPhone photo (HEIC), photo ':'Finding frames, photo ')+(i+1)+' of '+n, i/n);
     try{
@@ -246,8 +282,9 @@ async function ingest(files){
     if(i===0 || i%4===3) { refreshAll(i===0); }
     await sleep(0);
   }
+  importCancelBtn(false);
   const total = frames.length;
-  const msg = total+' frame'+(total===1?'':'s')+' found in '+photos.length+' photo'+(photos.length===1?'':'s')+'.';
+  const msg = (stopped?'Stopped. ':'')+total+' frame'+(total===1?'':'s')+' found in '+photos.length+' photo'+(photos.length===1?'':'s')+'.';
   setStatus(msg+(failed?' '+failed+' could not be opened.':''));
   if(failed && !photos.length) notice.fail('Could not open the photos', lastErr||'Use JPG, PNG, WebP or HEIC.');
   else notice.done(msg, failed?failed+' photo'+(failed===1?'':'s')+' could not be opened.':'');
