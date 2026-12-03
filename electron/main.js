@@ -28,7 +28,7 @@ function writeSettings(patch) {
 let win = null;
 function createWindow() {
   win = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 720, minHeight: 560, // below this the layout would start to deform
+    width: 1280, height: 820, minWidth: 960, minHeight: 640, // below this the layout would start to deform
     backgroundColor: '#1a1411', title: 'Lara\'s Mixed Media', autoHideMenuBar: true,
     // No system title bar: the page draws its own drag strip; Windows draws only the minimise/maximise/close buttons at top right.
     titleBarStyle: 'hidden',

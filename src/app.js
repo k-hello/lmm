@@ -60,7 +60,7 @@ function autoRes(){
 }
 function settings(){
   return { orient:S.orient, aspect:$('sAspect').value, res:autoRes(), turn:$('sTurn').value, trim:+$('sTrim').value/100,
-    sens:+$('sSens').value, sort:$('sSort').value, fps:Math.max(1,Math.min(24,+$('sFps').value||8)), fmt:$('sFmt').value, prefix:$('sPrefix').value||'frame_' };
+    sens:+$('sSens').value, sort:$('sSort').value, fps:Math.max(1,Math.min(25,+$('sFps').value||8)), fmt:$('sFmt').value, prefix:$('sPrefix').value||'frame_' };
 }
 function seg(id,cb){
   const el=$(id);
@@ -367,7 +367,7 @@ function drawStage(){
   const [cls,label] = chipFor(f);
   const t = $('tagS'); t.className = 'tag '+cls; t.textContent = label;
   t.title = (f.notes||[]).join(', ');
-  $('aOut').textContent = f.excluded ? 'Put back in' : 'Leave out';
+  $('aOut').title = $('aOut').ariaLabel = f.excluded ? 'Put back in the animation' : 'Leave out of the animation'; $('aOut').classList.toggle('on',!!f.excluded);
 }
 function select(i,center){
   if(!frames.length) return;
@@ -380,6 +380,37 @@ function refreshAll(centerInstant){
   buildStrip(); drawStage(); updateSummary();
   if(centerInstant) updateStrip(true);
 }
+
+/* ---------- box selection on the timeline ---------- */
+(function(){
+  const wrap = $('tlWrap'); let box = null, x0=0, y0=0, base=null;
+  wrap.addEventListener('pointerdown',e=>{
+    if(e.button!==0 || e.target.closest('.tl')) return;
+    if(e.target.id==='strip'){ const r=e.target.getBoundingClientRect(); if(e.clientY>r.bottom-14) return; } // keep the scrollbar usable
+    x0=e.clientX; y0=e.clientY; base = (e.ctrlKey||e.metaKey) ? new Set(selSet) : new Set();
+    box = document.createElement('div'); box.className='marq'; document.body.appendChild(box);
+    wrap.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  wrap.addEventListener('pointermove',e=>{
+    if(!box) return;
+    const l=Math.min(x0,e.clientX), t=Math.min(y0,e.clientY), w=Math.abs(e.clientX-x0), h=Math.abs(e.clientY-y0);
+    Object.assign(box.style,{left:l+'px',top:t+'px',width:w+'px',height:h+'px'});
+    selSet.clear(); base.forEach(f=>selSet.add(f));
+    document.querySelectorAll('#strip .tl').forEach(el=>{
+      const r=el.getBoundingClientRect(), f=frames[+el.dataset.i];
+      const hit = r.left<l+w && r.right>l && r.top<t+h && r.bottom>t;
+      if(hit && f) selSet.add(f);
+      el.classList.toggle('multi', !!f && selSet.has(f));
+    });
+  });
+  const end = (e)=>{
+    if(!box) return; const moved = box.offsetWidth>4 || box.offsetHeight>4; box.remove(); box=null;
+    if(!moved){ selSet.clear(); document.querySelectorAll('.tl.multi').forEach(x=>x.classList.remove('multi')); }
+    else setStatus(selSet.size+' frame'+(selSet.size===1?'':'s')+' selected.');
+  };
+  wrap.addEventListener('pointerup',end); wrap.addEventListener('pointercancel',end);
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape' && !edF && selSet.size){ selSet.clear(); document.querySelectorAll('.tl.multi').forEach(x=>x.classList.remove('multi')); } });
+})();
 
 /* ---------- playback ---------- */
 function activeIdx(){ const r=[]; frames.forEach((f,i)=>{ if(!f.excluded) r.push(i); }); return r; }
@@ -458,6 +489,8 @@ function syncAudioPos(){
 /* ---------- frame actions ---------- */
 $('aEarlier').onclick = ()=>moveFrame(sel,sel-1);
 $('aLater').onclick = ()=>moveFrame(sel,sel+1);
+$('aSelAll').onclick = ()=>{ selSet.clear(); frames.forEach(f=>{ if(!f.excluded) selSet.add(f); }); buildStrip(); setStatus(selSet.size+' frames selected.'); };
+$('aUndo').onclick = ()=>undo(); $('aRedo').onclick = ()=>redo();
 $('aAdjust').onclick = ()=>{ if(frames[sel]) openEditor(sel); };
 function flipFrame(f){ f.rot=(f.rot+2)%4; f.edited=true; f.thumb=null; f.prev=null; blobCache.delete(f.id); }
 $('aFlip').onclick = $('stFlip').onclick = ()=>{ const f=frames[sel]; if(!f) return; pushUndo(); flipFrame(f); refreshAll(); };

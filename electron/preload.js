@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer, webFrame } = require('electron');
 // Scale the whole UI up on big windows so it never looks lost; never below 1, never above 1.6.
 // Window size is measured in device-independent pixels, so the page's own zoom does not feed back.
 function fit() {
-  const f = Math.max(1, Math.min(1.6, Math.min(window.outerWidth / 1300, window.outerHeight / 880)));
+  const f = Math.max(1, Math.min(1.6, Math.min(window.outerWidth / 1300, window.outerHeight / 860)));
   webFrame.setZoomFactor(f);
   document.documentElement.style.setProperty('--dt', (36 / f) + 'px'); // keeps the title strip exactly as tall as the window buttons
 }
