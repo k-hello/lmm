@@ -10,7 +10,6 @@ const brand = JSON.parse(rd('brand.json'));
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 const tokens = (s) => s
   .replace(/\{\{NAME\}\}/g, brand.name).replace(/\{\{TAGLINE\}\}/g, brand.tagline)
-  .replace(/\{\{POWERED_BY\}\}/g, brand.poweredBy).replace(/\{\{POWERED_URL\}\}/g, brand.poweredUrl)
   .replace(/\{\{PDF_PRODUCER\}\}/g, brand.pdfProducer)
   .replace(/\{\{REPO\}\}/g, brand.githubRepo).replace(/\{\{INSTALLER\}\}/g, brand.installerFile);
 

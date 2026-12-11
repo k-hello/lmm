@@ -1,6 +1,6 @@
 # Lara's Mixed Media Composer (LMMC) - Frame Cropper Animation
 
-Windows app (Electron). Powered by digni.to.
+Windows app (Electron).
 
 ## Folders
 - `src/` the app (HTML, CSS, JS). `src/desktop.js` is the update footer, desktop only.

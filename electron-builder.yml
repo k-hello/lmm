@@ -1,6 +1,6 @@
 appId: to.digni.lmm
 productName: Lara's Mixed Media Composer
-copyright: digni.to
+copyright: Lara's Mixed Media Composer contributors
 directories:
   output: release
   buildResources: build
