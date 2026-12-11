@@ -11,8 +11,8 @@ permissions:
   contents: write
 jobs:
   win:
-    # Only the public repo publishes; the private source mirror never builds releases.
-    if: github.repository == 'k-hello/lmm'
+    # Only the public repo (named lmm, whoever owns it) publishes; the private source mirror (lmm-app) never builds releases.
+    if: github.event.repository.name == 'lmm'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
