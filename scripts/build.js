@@ -19,6 +19,7 @@ if (mode === 'site') {
   fs.rmSync(o, { recursive: true, force: true }); fs.mkdirSync(o, { recursive: true });
   fs.writeFileSync(path.join(o, 'index.html'), tokens(rd('site/index.html')));
   fs.cpSync(path.join(root, 'site', 'img'), path.join(o, 'img'), { recursive: true });
+  if (fs.existsSync(path.join(root, 'site', 'watch'))) fs.cpSync(path.join(root, 'site', 'watch'), path.join(o, 'watch'), { recursive: true });
   fs.writeFileSync(path.join(o, '.nojekyll'), '');
   console.log('site built ->', path.relative(root, o));
   process.exit(0);
