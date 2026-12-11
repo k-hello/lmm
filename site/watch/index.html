@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Urban Atlas, a film by Lara | {{NAME}}</title>
+<meta name="description" content="Urban Atlas by Lara: a stop-motion film made from printed video frames, painted by hand. Watch it in HD with sound, no ads.">
+<meta property="og:title" content="Urban Atlas, a film by Lara">
+<meta property="og:description" content="Printed video frames, painted by hand, brought back to life. Watch in HD, no ads.">
+<meta property="og:type" content="video.other">
+<link rel="stylesheet" href="../fonts/fonts.css">
+<style>
+  :root{--ink:#1a1411;--card:#2b221c;--card2:#352a23;--line:#4a3b31;--cream:#f6f0e2;--muted:#b7a999;--teal:#19c3b0;--yellow:#ffc83d;
+    --display:"Bricolage Grotesque","DM Sans",system-ui,sans-serif;--body:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;color:var(--cream);font:16px/1.55 var(--body);-webkit-font-smoothing:antialiased;background-color:#0f2421;
+    background-image:linear-gradient(rgba(25,195,176,.14) 1px,transparent 1px),linear-gradient(90deg,rgba(25,195,176,.14) 1px,transparent 1px);background-size:120px 120px}
+  a{color:var(--yellow)}
+  :focus-visible{outline:3px solid var(--yellow);outline-offset:3px;border-radius:8px}
+  .wrap{max-width:1000px;margin:0 auto;padding:18px clamp(14px,4vw,32px) 40px}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:18px;text-decoration:none;color:inherit}
+  .logo{width:38px;height:38px;flex:none}
+  .brand{display:flex;flex-direction:column;line-height:1.05}.brand b{font:800 18px/1.05 var(--display)}.brand span{font:italic 700 13px var(--body);color:var(--teal)}
+  h1{font:800 clamp(30px,6vw,54px)/1 var(--display);letter-spacing:-.02em;margin:0 0 6px}
+  .by{color:var(--muted);margin:0 0 18px}
+  .stage{background:#000;border-radius:22px;border:1px solid var(--line);display:flex;justify-content:center;overflow:hidden;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+  video{display:block;max-width:100%;max-height:min(82vh,1080px);width:auto;height:auto;background:#000}
+  .bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:12px 2px 0;color:var(--muted);font-size:14px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:99px;overflow:hidden}
+  .seg button{font:700 13px var(--body);color:var(--cream);background:var(--card);border:0;padding:8px 16px;cursor:pointer;min-height:40px}
+  .seg button[aria-pressed=true]{background:var(--yellow);color:#2a1d00}
+  .tip{margin-left:auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:26px;padding:clamp(20px,4vw,34px);margin-top:22px}
+  h2{font:800 24px/1.15 var(--display);margin:0 0 10px}
+  p{margin:0 0 12px}.card p:last-child{margin-bottom:0}
+  .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+  .btn{display:inline-flex;align-items:center;gap:8px;font:700 16px var(--body);text-decoration:none;border-radius:99px;padding:13px 24px;border:2px solid var(--line);background:var(--card2);color:var(--cream)}
+  .btn.main{background:var(--yellow);border-color:var(--yellow);color:#2a1d00;box-shadow:0 4px 0 #b88a14}
+  .btn:hover{transform:translateY(-2px)}
+  .row{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}
+  footer{margin-top:28px;color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:8px 22px}footer a{color:var(--muted)}
+  @media(max-width:760px){.cols{grid-template-columns:minmax(0,1fr)}.tip{margin-left:0}}
+  @media (prefers-reduced-motion:reduce){.btn:hover{transform:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <a class="brandlink" href="../" style="text-decoration:none;color:inherit"><header>
+    <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="6" width="42" height="36" rx="9" fill="#f6f0e2"/><rect x="9" y="12" width="30" height="24" rx="5" fill="#1a1411"/><path d="M8 33 C16 20 26 16 40 14" stroke="#19c3b0" stroke-width="6" stroke-linecap="round" fill="none"/><circle cx="34" cy="31" r="4" fill="#ffc83d"/></svg>
+    <div class="brand"><b>{{NAME}}</b><span>{{TAGLINE}}</span></div>
+  </header></a>
+
+  <main>
+    <h1>Urban Atlas</h1>
+    <p class="by">A film by Lara. Turn the sound on.</p>
+
+    <div class="stage">
+      <video id="film" controls playsinline preload="metadata" poster="../video/urban-atlas-poster.jpg" aria-label="Urban Atlas, a film by Lara">
+        <source src="../video/urban-atlas-1080.mp4" type="video/mp4">
+        <p style="padding:24px">Your browser cannot play this video. <a href="../video/urban-atlas-1080.mp4">Download it here</a>.</p>
+      </video>
+    </div>
+    <div class="bar">
+      <span>Quality</span>
+      <span class="seg" role="group" aria-label="Video quality">
+        <button type="button" id="qHD" aria-pressed="true">HD</button>
+        <button type="button" id="qLight" aria-pressed="false">Light</button>
+      </span>
+      <span class="tip" id="tip">Full screen: the button at the bottom right of the player, or press F.</span>
+    </div>
+
+    <section class="card">
+      <h2>How it was made</h2>
+      <p>Every frame of this film was printed on paper, painted over by hand, then photographed. The photos were straightened and numbered, and played back at 8 frames per second. The paper, the edges and the brushstrokes you see are real.</p>
+    </section>
+
+    <section class="card">
+      <h2>The software is free and open source</h2>
+      <p>Lara made her own tool for this technique, and anyone can use it. It runs on your own computer, so your photos are never uploaded anywhere.</p>
+      <div class="cols">
+        <div>
+          <p><b>Schools, colleges and universities</b>, you are warmly invited to use it in lessons and workshops. It is free, and there is nothing to sign up for.</p>
+        </div>
+        <div>
+          <p><b>Tell us how it went.</b> If you use it, please share what you made and what you learned. It helps Lara and everyone who comes after you.</p>
+        </div>
+      </div>
+      <div class="row">
+        <a class="btn main" href="https://github.com/{{REPO}}/releases/latest/download/{{INSTALLER}}">Download for Windows</a>
+        <a class="btn" href="https://github.com/{{REPO}}/issues/new?template=experience.yml">Share your experience</a>
+        <a class="btn" href="../">About the software</a>
+        <a class="btn" href="https://github.com/{{REPO}}">Source code</a>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Using this film and the software</h2>
+      <p>The film, its text and the Urban Atlas sample are by Lara and shared under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>: use them freely, and credit Lara.</p>
+      <p>What you create with the app is yours, including for commercial work. If you share or sell a version of the software itself, keep the credit: <b>Made in {{NAME}}</b>, github.com/{{REPO}}.</p>
+    </section>
+  </main>
+
+  <footer>
+    <span>{{NAME}} - {{TAGLINE}}</span>
+    <a href="https://github.com/{{REPO}}/releases">All versions</a>
+    <a href="https://github.com/{{REPO}}/issues">Questions and ideas</a>
+  </footer>
+</div>
+<script>
+(function(){
+  var v=document.getElementById('film'), hd=document.getElementById('qHD'), lt=document.getElementById('qLight');
+  var src={hd:'../video/urban-atlas-1080.mp4', light:'../video/urban-atlas-720.mp4'};
+  function set(k){
+    var t=v.currentTime||0, was=!v.paused;
+    v.src=src[k]; v.load();
+    v.addEventListener('loadedmetadata',function f(){ v.removeEventListener('loadedmetadata',f); try{v.currentTime=t}catch(e){} if(was) v.play(); });
+    hd.setAttribute('aria-pressed',k==='hd'); lt.setAttribute('aria-pressed',k==='light');
+  }
+  hd.onclick=function(){set('hd')}; lt.onclick=function(){set('light')};
+  var c=navigator.connection; // start on the light version when the visitor is on a slow connection or data saver
+  if(c&&(c.saveData||/^(slow-2g|2g|3g)$/.test(c.effectiveType||''))){ set('light'); }
+  document.addEventListener('keydown',function(e){
+    if(e.target&&/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+    if(e.key==='f'||e.key==='F'){ if(document.fullscreenElement){document.exitFullscreen()} else if(v.requestFullscreen){v.requestFullscreen()} }
+  });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+name: Share your experience
+description: Tell us how you used Lara's Mixed Media Composer, in class or in your own work
+title: "Experience: "
+labels: ["experience", "user request"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying the app. Stories from classrooms, studios and kitchen tables help Lara and other users. Posts here are public.
+  - type: input
+    id: who
+    attributes:
+      label: Who used it?
+      description: For example a school, a university course, a workshop or yourself. Leave out anything you would rather keep private.
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you make, and how did it go?
+      description: Number of people, age group, how long it took, what worked and what did not.
+    validations:
+      required: true
+  - type: textarea
+    id: link
+    attributes:
+      label: A link to the result (optional)
+      description: Only if you are happy for it to be shown here.
+  - type: input
+    id: version
+    attributes:
+      label: App version

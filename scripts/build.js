@@ -19,6 +19,20 @@ if (mode === 'site') {
   fs.rmSync(o, { recursive: true, force: true }); fs.mkdirSync(o, { recursive: true });
   fs.writeFileSync(path.join(o, 'index.html'), tokens(rd('site/index.html')));
   fs.cpSync(path.join(root, 'site', 'img'), path.join(o, 'img'), { recursive: true });
+  { // self-hosted fonts: no request to any third party
+    const fd = path.join(o, 'fonts'); fs.mkdirSync(fd, { recursive: true });
+    const nm = (p) => path.join(root, 'node_modules', p); let css = '';
+    for (const [pkg, fam, ws] of [['bricolage-grotesque', 'Bricolage Grotesque', [500, 700, 800]], ['dm-sans', 'DM Sans', [400, 500, 700]]]) for (const w of ws) {
+      const f = `${pkg}-latin-${w}-normal.woff2`; fs.copyFileSync(nm(`@fontsource/${pkg}/files/${f}`), path.join(fd, f));
+      css += `@font-face{font-family:"${fam}";font-style:normal;font-weight:${w};font-display:swap;src:url(${f}) format("woff2")}\n`;
+    }
+    fs.writeFileSync(path.join(fd, 'fonts.css'), css);
+  }
+  if (fs.existsSync(path.join(root, 'site', 'watch'))) { // the film page: /watch/
+    fs.mkdirSync(path.join(o, 'watch'), { recursive: true });
+    fs.writeFileSync(path.join(o, 'watch', 'index.html'), tokens(rd('site/watch/index.html')));
+  }
+  if (fs.existsSync(path.join(root, 'site', 'video'))) fs.cpSync(path.join(root, 'site', 'video'), path.join(o, 'video'), { recursive: true });
   fs.writeFileSync(path.join(o, '.nojekyll'), '');
   console.log('site built ->', path.relative(root, o));
   process.exit(0);
