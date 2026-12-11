@@ -1,8 +1,8 @@
 {
   "name": "lmm",
-  "productName": "Lara's Mixed Media",
-  "version": "1.0.7",
-  "description": "Lara's Mixed Media - Frame Cropper Animation. Powered by digni.to",
+  "productName": "Lara's Mixed Media Composer",
+  "version": "1.0.8",
+  "description": "Lara's Mixed Media Composer (LMMC) - Frame Cropper Animation. Powered by digni.to",
   "main": "electron/main.js",
   "author": "digni.to",
   "license": "UNLICENSED",

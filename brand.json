@@ -1,10 +1,11 @@
 {
-  "name": "Lara's Mixed Media",
+  "name": "Lara's Mixed Media Composer",
   "tagline": "Frame Cropper Animation",
   "poweredBy": "digni.to",
   "poweredUrl": "https://digni.to",
-  "pdfProducer": "Lara's Mixed Media - Frame Cropper Animation, powered by digni.to",
+  "pdfProducer": "Lara's Mixed Media Composer - Frame Cropper Animation, powered by digni.to",
   "releasesNote": "Branding is not final. Change it here only; the build reads this file.",
   "githubRepo": "k-hello/lmm",
-  "installerFile": "LMM-Setup.exe"
+  "installerFile": "LMM-Setup.exe",
+  "short": "LMMC"
 }

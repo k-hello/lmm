@@ -1,5 +1,5 @@
 appId: to.digni.lmm
-productName: Lara's Mixed Media
+productName: Lara's Mixed Media Composer
 copyright: digni.to
 directories:
   output: release
@@ -17,8 +17,8 @@ win:
   icon: build/icon.png
 fileAssociations:
   - ext: lmm
-    name: Lara's Mixed Media project
-    description: Lara's Mixed Media project
+    name: Lara's Mixed Media Composer project
+    description: Lara's Mixed Media Composer project
     role: Editor
 nsis:
   oneClick: true

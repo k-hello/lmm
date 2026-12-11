@@ -1,4 +1,4 @@
-# Lara's Mixed Media - Frame Cropper Animation
+# Lara's Mixed Media Composer (LMMC) - Frame Cropper Animation
 
 Windows app (Electron). Powered by digni.to.
 

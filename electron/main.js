@@ -10,6 +10,12 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'lmm', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
 ]);
 
+// The app was renamed (Lara's Mixed Media -> Lara's Mixed Media Composer). Electron derives the data folder from the
+// app name, so pin it to the original folder or every existing project and setting would seem to vanish.
+const APP_NAME = "Lara's Mixed Media Composer";
+if (path.basename(app.getPath('userData')) === APP_NAME) // only the default; tests and users that set their own folder keep it
+  app.setPath('userData', path.join(app.getPath('appData'), "Lara's Mixed Media"));
+
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 
 /* ---------- settings (small JSON file in the user data folder) ---------- */
@@ -78,7 +84,7 @@ let win = null;
 function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 960, minHeight: 640, // below this the layout would start to deform
-    backgroundColor: '#1a1411', title: 'Lara\'s Mixed Media', autoHideMenuBar: true,
+    backgroundColor: '#1a1411', title: APP_NAME, autoHideMenuBar: true,
     // No system title bar: the page draws its own drag strip; Windows draws only the minimise/maximise/close buttons at top right.
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#1a1411', symbolColor: '#f6f0e2', height: 36 },
@@ -119,7 +125,7 @@ async function safeToLeave() {
     const r = await flushRenderer();
     if (r.ok) return true;
     const idx = await askBox({
-      type: 'warning', title: "Lara's Mixed Media", defaultId: 0, cancelId: 0, noLink: true,
+      type: 'warning', title: APP_NAME, defaultId: 0, cancelId: 0, noLink: true,
       buttons: [r.timedOut ? 'Keep waiting' : 'Go back', 'Leave anyway'],
       message: r.timedOut ? 'Saving is taking longer than usual.' : 'Your latest changes could not be saved.',
       detail: r.timedOut
@@ -295,7 +301,7 @@ ipcMain.handle('lmm:save-copy', async (e, name, data) => {
   let safe = safeFileName(name, 'project.lmm'); if (!/\.lmm$/i.test(safe)) safe += '.lmm';
   const buf = Buffer.from(data);
   if (buf.length > MAX_LMM) return { saved: false, error: 'This project is bigger than 1 GB, which is too big for one project file.' };
-  const r = await askSave({ title: 'Save a copy of this project', defaultPath: path.join(exportsRoot(), safe), filters: [{ name: "Lara's Mixed Media project", extensions: ['lmm'] }] });
+  const r = await askSave({ title: 'Save a copy of this project', defaultPath: path.join(exportsRoot(), safe), filters: [{ name: APP_NAME + " project", extensions: ['lmm'] }] });
   if (r.canceled || !r.filePath) return { saved: false };
   const file = /\.lmm$/i.test(r.filePath) ? r.filePath : r.filePath + '.lmm';
   await writeAtomic(file, buf);
@@ -313,7 +319,7 @@ async function readLmm(p) {
 }
 ipcMain.handle('lmm:open-dialog', async (e) => {
   if (!fromApp(e)) return null;
-  const r = await askOpen({ title: 'Open a project file', defaultPath: exportsRoot(), properties: ['openFile'], filters: [{ name: "Lara's Mixed Media project", extensions: ['lmm'] }] });
+  const r = await askOpen({ title: 'Open a project file', defaultPath: exportsRoot(), properties: ['openFile'], filters: [{ name: APP_NAME + " project", extensions: ['lmm'] }] });
   if (r.canceled || !r.filePaths[0]) return null;
   return readLmm(r.filePaths[0]);
 });
