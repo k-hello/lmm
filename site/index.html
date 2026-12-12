@@ -3,10 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{NAME}} - {{TAGLINE}}</title>
+<title>Lara's Mixed Media Frame Cropper Animation Tool</title>
 <meta name="description" content="Print your video as sheets, paint over them by hand, photograph or scan them, and get a straightened, numbered animation back.">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=DM+Sans:wght@400;500;700&display=swap">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@500;700;800&family=DM+Sans:wght@400;500;700&display=swap">
 <style>
   :root{--ink:#1a1411;--card:#2b221c;--card2:#352a23;--line:#4a3b31;--cream:#f6f0e2;--muted:#b7a999;--teal:#19c3b0;--yellow:#ffc83d;--terra:#ff7a45;
     --display:"Bricolage Grotesque","DM Sans",system-ui,sans-serif;--body:"DM Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -43,6 +42,54 @@
   .pair{display:flex;gap:10px;width:92%;margin-top:-12px;align-items:flex-start}
   .p2{transform:rotate(2.5deg);width:56%;margin-top:6px}
   .p3{transform:rotate(-2deg);width:42%}
+  .qrtab,.qrpull{flex:none;width:48px;height:48px;padding:3px;border:0;border-radius:12px;background:#fff;color:#1a1411;cursor:pointer;box-shadow:0 4px 0 #b88a14,0 0 0 3px var(--yellow);animation:qrpulse 1.6s ease-in-out 3}
+  .qrtab img,.qrpull img{display:block;width:100%;height:100%;border-radius:8px}
+  @keyframes qrpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.14) rotate(-4deg)}}
+  .qrcard{background:#fff;color:#1a1411 !important;text-align:center;padding:16px;width:240px}
+  .qrcard img{display:block;width:100%;height:auto}
+  .qrcard b{display:block;font:800 16px var(--display);margin:8px 0 2px}
+  .qrcard a{font:700 13px var(--body);color:#1a1411}
+  .qrdrawer{display:none}
+  .qrinline{max-height:0;overflow:hidden;transition:max-height .35s ease}
+  body.qr-open .qrinline{max-height:360px}
+  .qrinline .qrcard{border-radius:22px;margin:0 0 18px}
+  @media(min-width:1320px){
+    .qrtab,.qrinline{display:none}
+    .qrdrawer{display:flex;align-items:stretch;position:fixed;left:0;top:22px;z-index:20;background:#fff;color:#1a1411;border-radius:0 22px 22px 0;box-shadow:0 18px 40px rgba(0,0,0,.5);transform:translateX(-168px);transition:transform .38s cubic-bezier(.2,1.15,.4,1);cursor:pointer;overflow:hidden;animation:qrnudge 1.4s ease-in-out .8s 3}
+    @keyframes qrnudge{0%,100%{transform:translateX(-168px)}45%{transform:translateX(-146px)}}
+    body.qr-open .qrdrawer{transform:none;animation:none;cursor:default}
+    .qrpull{align-self:stretch;width:38px;height:auto;margin:0;padding:0;border-radius:0 22px 22px 0;background:var(--yellow);color:#2a1d00;box-shadow:none;animation:none;display:flex;align-items:center;justify-content:center;font:800 15px var(--display);letter-spacing:.22em;writing-mode:vertical-rl;text-orientation:upright}
+    .qrpull img{display:none}
+    .wrap{margin-left:max(0px,calc((100vw - 1120px)/2));margin-right:auto;transition:margin-left .38s ease}
+    body.qr-open .wrap{margin-left:max(310px,calc((100vw - 1120px)/2))}
+  }
+  @media(prefers-reduced-motion:reduce){.qrtab,.qrpull{animation:none}.qrdrawer{animation:none!important}.qrdrawer,.qrinline,.wrap{transition:none!important}}
+  .film{margin-bottom:18px}
+  .stage{background:#000;border-radius:28px;border:1px solid var(--line);overflow:hidden;aspect-ratio:16/9;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+  .stage video{display:block;width:100%;height:100%;object-fit:contain;background:#000}
+  .by{color:var(--muted);margin:12px 4px 0;font-size:15px}.by b{color:var(--cream)}
+  .btn.star{background:#fff;border-color:#fff;color:#1a1411;gap:10px}
+  .btn.star .st{color:#d99a00}
+  .starwrap{position:relative;display:inline-flex}
+  .arrow{position:absolute;left:100%;top:-26px;width:74px;height:50px;color:var(--yellow);pointer-events:none}
+  .hof .btn{margin-top:14px;padding:10px 18px;font-size:15px}
+  .free{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:28px;align-items:center;margin-top:18px}
+  .free h3{font:800 clamp(26px,4vw,38px)/1.05 var(--display);margin:0 0 10px;letter-spacing:-.015em}
+  .free p{margin:0 0 14px;color:var(--muted);max-width:54ch}
+  .lic{display:flex;flex-wrap:wrap;gap:10px}
+  .lic a{font:700 14px var(--body);text-decoration:none;border:2px solid var(--line);border-radius:99px;padding:8px 14px;background:var(--card2)}
+  .lic a:hover{border-color:var(--yellow)}
+  .qr{background:#fff;border-radius:18px;padding:12px;text-align:center;color:#1a1411;width:190px}
+  .qr img{display:block;width:100%;height:auto}
+  .qr span{display:block;font:700 13px var(--body);margin-top:6px}
+  @media(max-width:860px){.free{grid-template-columns:minmax(0,1fr)}.arrow{display:none}}
+  .aioff{display:inline-flex;align-items:center;gap:8px;margin:12px 4px 0 0;padding:6px 14px 6px 8px;border:2px solid var(--line);border-radius:99px;font:700 13px var(--body);color:var(--cream);background:var(--card)}
+  .aioff i{font:800 11px var(--display);font-style:normal;background:var(--yellow);color:#2a1d00;border-radius:99px;padding:3px 9px;letter-spacing:.02em}
+  .film .row{display:flex;flex-wrap:wrap;align-items:center}
+  .btn.off{padding:12px 16px;font-size:15px;opacity:.55;cursor:not-allowed;background:transparent;border-style:dashed;box-shadow:none}.btn.off:hover{transform:none}
+  .btn.off small{font:700 11px var(--body);padding:2px 8px;border-radius:99px;background:rgba(255,255,255,.12)}
+  .facts{grid-template-columns:repeat(2,minmax(0,1fr))}
+  @media(max-width:860px){.stage{border-radius:18px}}
   .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:18px}
   .step h2{font:800 24px/1.1 var(--display);margin:14px 0 8px}
   .step p{margin:0;color:var(--muted)}
@@ -60,20 +107,33 @@
 </style>
 </head>
 <body>
+<aside class="qrdrawer" aria-label="QR code"><div class="qrcard"><img src="img/qr.svg" width="410" height="410" alt="QR code that opens this page"><b>Scan to watch, download and share</b><a href="img/qr.svg" download="lara-mixed-media-qr.svg">Download the QR</a></div><button class="qrpull" id="qrPull" type="button" aria-expanded="false" aria-label="Show QR code to watch, download and share">SHARE</button></aside>
 <div class="wrap">
   <header>
+    <button class="qrtab" id="qrBtn" type="button" aria-expanded="false" aria-controls="qrInline" aria-label="Show QR code to watch, download and share"><img src="img/qr.svg" width="48" height="48" alt=""></button>
     <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><rect x="3" y="6" width="42" height="36" rx="9" fill="#f6f0e2"/><rect x="9" y="12" width="30" height="24" rx="5" fill="#1a1411"/><path d="M8 33 C16 20 26 16 40 14" stroke="#19c3b0" stroke-width="6" stroke-linecap="round" fill="none"/><circle cx="34" cy="31" r="4" fill="#ffc83d"/></svg>
-    <div class="brand"><b>{{NAME}}</b><span>{{TAGLINE}}</span></div>
+    <div class="brand"><b>Lara's Mixed Media</b><span>Frame Cropper Animation Tool</span></div>
     <div class="grow"></div>
   </header>
+  <div class="qrinline" id="qrInline"><div class="qrcard"><img src="img/qr.svg" width="410" height="410" alt="QR code that opens this page"><b>Scan to watch, download and share</b><a href="img/qr.svg" download="lara-mixed-media-qr.svg">Download the QR</a></div></div>
 
   <main>
+    <section class="film" id="film" aria-label="Urban Atlas, a film by Lara">
+      <div class="stage" data-impeccable-ignore="cramped-padding"><iframe src="https://drive.google.com/file/d/1uklCvYJd7HG6kB2p_JZeTqi6Lt075fZb/preview" allow="autoplay; fullscreen" allowfullscreen title="Urban Atlas, a film by Lara" style="display:block;width:100%;height:100%;border:0"></iframe></div>
+      <p class="by"><b>Urban Atlas</b>, a film by Lara. Printed frames, painted by hand. <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>: share and remix it, with credit to Lara. Trouble playing? <a href="https://drive.google.com/file/d/1uklCvYJd7HG6kB2p_JZeTqi6Lt075fZb/view" target="_blank" rel="noopener noreferrer">Watch on Google Drive</a>.</p>
+      <span class="aioff"><i>AI OFF</i> The film is hand-made: printed, painted and photographed, with no AI-generated images</span>
+    </section>
+
     <section class="hero">
       <div class="card">
         <h1>Painted frames in. Animation out.</h1>
         <p class="lead">Print your video as sheets, paint over them by hand, photograph or scan them. The app finds every frame, straightens it, numbers it and plays your animation.</p>
         <div class="cta">
-          <a class="btn main" href="https://github.com/{{REPO}}/releases/latest/download/{{INSTALLER}}">Download for Windows</a>
+          <a class="btn main" href="https://github.com/laratrinchero/lmm/releases/latest/download/LMM-Setup.exe">Download for Windows</a>
+          <button class="btn off" type="button" disabled aria-disabled="true">Mac <small>soon</small></button>
+          <button class="btn off" type="button" disabled aria-disabled="true">Linux <small>soon</small></button>
+          <span class="starwrap"><a class="btn star" href="https://github.com/laratrinchero/lmm" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg> Star on GitHub <span class="st" aria-hidden="true">&#9733;</span></a>
+            <svg class="arrow" viewBox="0 0 74 50" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M70 6C52 2 26 8 12 38"/><path d="M4 28l7 12 13-7"/></svg></span>
         </div>
         <p class="note">Windows 10 and 11. The installer updates itself. It isn't code-signed yet, so Windows may show a blue "protected your PC" screen the first time: choose "More info", then "Run anyway".</p>
       </div>
@@ -102,13 +162,43 @@
     <section class="facts">
       <div class="card"><h3>Everything stays on your computer</h3><p>Photos, scans and exports are processed on your machine. Nothing is uploaded.</p></div>
       <div class="card"><h3>Works with what you have</h3><p>JPG, PNG, WebP, iPhone HEIC photos and scanner PDFs, one frame or a whole sheet at a time.</p></div>
+          <div class="card"><h3>Made for professional work</h3><p>Export up to 4K UHD as an MP4 or as numbered images, ready for editing, festivals or print.</p></div>
+      <div class="card hof"><h3>Hall of Fame</h3><p>Made a video with it? Send me the link on GitHub and I may feature it here.</p><a class="btn" href="https://github.com/laratrinchero/lmm/issues/new?template=hall-of-fame.yml" target="_blank" rel="noopener noreferrer">Send me the link to your video</a></div>
+    </section>
+    <section class="card free" id="open">
+      <div>
+        <h3>Free forever. Ready for commercial use. Fully open source.</h3>
+        <p>No account, no ads, no uploads. What you make with it is yours to sell, and if you build on the code you keep the credit to Lara. Schools, colleges and universities are welcome to use it, and I would love to hear how it goes. If it helps you, a star on GitHub is the nicest thank-you.</p>
+        <div class="lic">
+          <a href="https://github.com/laratrinchero/lmm/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Code: Apache-2.0</a>
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">Film and texts: CC BY 4.0</a>
+          <a href="https://github.com/laratrinchero/lmm" target="_blank" rel="noopener noreferrer">Source code</a>
+        </div>
+      </div>
+      <figure class="qr" style="margin:0"><img src="img/qr.svg" width="410" height="410" alt="QR code that opens this page"><span>Scan to watch, download and share</span></figure>
     </section>
   </main>
 
   <footer>
-    <span>{{NAME}} - {{TAGLINE}}</span>
-    <span><a href="https://github.com/{{REPO}}/releases" target="_blank" rel="noopener noreferrer">All versions</a></span>
+    <span>Lara's Mixed Media Frame Cropper Animation Tool (LMMC). My first "vibe coding tool" for creative minds. Fully free and open source for all.</span>
+    <span><a href="https://github.com/laratrinchero/lmm/releases" target="_blank" rel="noopener noreferrer">All versions</a></span>
   </footer>
 </div>
+<script>
+(function(){
+  function qr(o){ document.body.classList.toggle('qr-open',o); ['qrBtn','qrPull'].forEach(function(i){ var e=document.getElementById(i); if(e) e.setAttribute('aria-expanded',o); }); }
+  ['qrBtn','qrPull'].forEach(function(i){ var e=document.getElementById(i); if(e) e.onclick=function(ev){ ev.stopPropagation(); qr(!document.body.classList.contains('qr-open')); }; });
+  var dr=document.querySelector('.qrdrawer'); if(dr) dr.addEventListener('click',function(e){ if(!document.body.classList.contains('qr-open')){ qr(true); e.stopPropagation(); } });
+  document.addEventListener('keydown',function(e){ if(e.key==='Escape') qr(false); });
+  var v=document.getElementById('vid'); if(!v)return;
+  var c=navigator.connection||{}, slow=c.saveData||/^(slow-2g|2g|3g)$/.test(c.effectiveType||'');
+  var small=Math.min(screen.width,screen.height)<700;
+  if(slow||small){ v.querySelector('source').src='video/urban-atlas-720.mp4'; v.load(); }
+  document.addEventListener('keydown',function(e){
+    if(e.target&&/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName))return;
+    if(e.key==='f'||e.key==='F'){ if(document.fullscreenElement){document.exitFullscreen()} else if(v.requestFullscreen){v.requestFullscreen()} }
+  });
+})();
+</script>
 </body>
 </html>
